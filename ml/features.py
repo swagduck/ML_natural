@@ -252,6 +252,49 @@ def wind_storm_guard_weight(
     return (np.float32(0.5) * (np.float32(1.0) + np.cos(t * np.float32(math.pi)))).astype(np.float32)
 
 
+def diurnal_validity_weight(valid_time_utc: datetime) -> float:
+    """
+    Smooth 12-hour raised-cosine diurnal validity weight w(valid_time_utc) in [0, 1].
+    GFS-ML was trained and station-verified exclusively at 00Z and 12Z valid hours
+    (07:00 and 19:00 ICT), where sin_hour == 0. Real-station verification at unseen
+    06Z/18Z hours (13:00/01:00 ICT) revealed significant Vietnam afternoon wind
+    degradation and an overnight warm bias shift.
+      - 00Z / 12Z: w = 1.0 (full validated correction; identical on all M5/M6 test frames)
+      - 03Z / 09Z / 15Z / 21Z: w = 0.5 (smooth transition during 3-hourly playback)
+      - 06Z / 18Z: w = 0.0 (unmodified raw GFS at unvalidated diurnal hours)
+    """
+    vt = valid_time_utc.astimezone(timezone.utc) if valid_time_utc.tzinfo else valid_time_utc.replace(tzinfo=timezone.utc)
+    hours = vt.hour + vt.minute / 60.0 + vt.second / 3600.0
+    w = 0.5 * (1.0 + math.cos(2.0 * math.pi * hours / 12.0))
+    # Snap tiny floating-point residuals at exact 06Z/18Z (e.g. 1e-16) cleanly to 0.0
+    if w < 1e-6:
+        return 0.0
+    if w > 1.0 - 1e-6:
+        return 1.0
+    return float(w)
+
+
+def lead_coverage_weight(lead_hour: int) -> float:
+    """
+    Smooth lead-time coverage weight in [0, 1]:
+      - lead <= 0h: 0.0 (unmodified analysis)
+      - 0h < lead < 12h: linear ramp lead / 12.0
+      - 12h <= lead <= 120h: 1.0 (validated training range)
+      - lead > 120h: smooth ramp down to 0.0 over 24h
+    """
+    lh = float(lead_hour)
+    if lh <= 0.0:
+        return 0.0
+    if lh < 12.0:
+        return lh / 12.0
+    if lh <= 120.0:
+        return 1.0
+    if lh >= 144.0:
+        return 0.0
+    t = (lh - 120.0) / 24.0
+    return float(0.5 * (1.0 + math.cos(t * math.pi)))
+
+
 def scale_wind_uv_to_corrected_speed(
     global_u: np.ndarray,
     global_v: np.ndarray,

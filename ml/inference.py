@@ -30,6 +30,8 @@ from .features import (
     blend_regional_correction_into_global,
     build_feature_cube,
     build_feature_matrix_from_cube,
+    diurnal_validity_weight,
+    lead_coverage_weight,
     scale_wind_uv_to_corrected_speed,
     wind_storm_guard_weight,
 )
@@ -183,11 +185,15 @@ class ProductionBiasCorrector:
         valid_time_utc: datetime,
         wind_guard_low_ms: float | None = WIND_STORM_GUARD_LOW_MS,
         wind_guard_high_ms: float | None = WIND_STORM_GUARD_HIGH_MS,
+        enforce_validated_hours: bool = True,
     ) -> dict[str, np.ndarray]:
         """
-        Applies regional ML bias correction with 5° raised-cosine edge feathering and
-        optional smooth high-wind storm guard w(GFS wind speed).
-        - For lead 0h (analysis) or variables that did not pass the gate, keeps unmodified GFS.
+        Applies regional ML bias correction with 5° raised-cosine edge feathering,
+        optional smooth high-wind storm guard w(GFS wind speed), and smooth diurnal
+        validity weighting (1.0 at validated 00Z/12Z valid hours, tapering smoothly to
+        0.0 at unvalidated 06Z/18Z diurnal hours).
+        - For lead 0h (analysis), unvalidated 06Z/18Z valid hours, or variables that
+          did not pass the gate, keeps unmodified GFS.
         - Temperature correction is unaffected by the wind storm guard.
         - Outside 0-30N, 90-130E, output is bit-for-bit identical to global GFS.
         """
@@ -196,7 +202,11 @@ class ProductionBiasCorrector:
         v = np.asarray(v10, dtype=np.float32)
         p_pa = np.asarray(pressure_pa, dtype=np.float32)
 
-        if lead_hour <= 0 or not self.corrected_vars:
+        lead_w = lead_coverage_weight(lead_hour)
+        diurnal_w = diurnal_validity_weight(valid_time_utc) if enforce_validated_hours else 1.0
+        temporal_w = lead_w * diurnal_w
+
+        if temporal_w <= 0.0 or not self.corrected_vars:
             return {"temp_k": t_k.copy(), "u10": u.copy(), "v10": v.copy()}
 
         # Extract regional 61x81 inputs
@@ -209,8 +219,6 @@ class ProductionBiasCorrector:
 
         # Clamp lead_hour to trained range [12, 120] so e.g. f003/f006/f009 extrapolate gently
         clamped_lh = max(12, min(120, int(lead_hour)))
-        # Scale correction smoothly down to 0 between lead 0h and 12h so animation from +00h is seamless
-        lead_ramp = float(min(1.0, max(0.0, lead_hour / 12.0)))
 
         cube = build_feature_cube(
             gfs_t2m_c=box_t2m_c,
@@ -245,8 +253,8 @@ class ProductionBiasCorrector:
             if "wind" in self.corrected_vars:
                 delta_w = pred[1].astype(np.float32)
 
-        delta_t *= np.float32(lead_ramp)
-        delta_w *= np.float32(lead_ramp)
+        delta_t *= np.float32(temporal_w)
+        delta_w *= np.float32(temporal_w)
 
         # Storm guard for wind ONLY: scale wind correction by smooth w(GFS wind speed)
         # (1 below low_ms, smoothly ramping to 0 at high_ms); temperature correction is unchanged.
