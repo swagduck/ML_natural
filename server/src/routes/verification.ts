@@ -1,0 +1,464 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { FastifyInstance } from 'fastify';
+import type { Collection } from 'mongodb';
+import {
+  VERIFICATION_REGIONS,
+  VERIFICATION_VARIABLES,
+  WEATHER_MODELS,
+  WEATHER_MODEL_CATALOG,
+  type CycloneForecastRecord,
+  type CycloneModelTrack,
+  type CycloneVerificationModelSeries,
+  type CycloneVerificationRecord,
+  type CycloneVerificationResponse,
+  type VerificationModelSeries,
+  type VerificationRecord,
+  type VerificationRegion,
+  type VerificationSummaryResponse,
+  type VerificationVariable,
+  type WeatherModelId,
+} from '@disaster-globe/shared';
+import { parseWeatherModelParam } from './weather.js';
+
+const DEFAULT_OWN_ANALYSIS_NOTE =
+  "Note: scoring a forecast against its own center's analysis favors that model; multi-center mean (GFS+IFS) or ERA5 reduces single-center bias.";
+
+const UNIT_BY_VAR: Record<VerificationVariable, string> = {
+  temp: 'K',
+  wind: 'm/s',
+  pressure: 'hPa',
+};
+
+function toIsoOrNull(val: Date | string | null | undefined): string | null {
+  if (!val) return null;
+  return val instanceof Date ? val.toISOString() : String(val);
+}
+
+const TRUTH_ID_PATTERN = /^[a-z0-9_-]{1,40}$/i;
+
+interface VerificationSummaryQuery {
+  model?: unknown;
+  region?: unknown;
+  variable?: unknown;
+  truth?: unknown;
+}
+
+interface VerificationCyclonesQuery {
+  model?: unknown;
+  truthLevel?: unknown;
+}
+
+export async function registerVerificationRoutes(
+  app: FastifyInstance,
+  verificationCollection: Collection<VerificationRecord>,
+  cycloneVerificationCollection: Collection<CycloneVerificationRecord>,
+  cycloneForecastsCollection?: Collection<CycloneForecastRecord>,
+): Promise<void> {
+  app.get<{ Querystring: VerificationSummaryQuery }>(
+    '/api/verification/summary',
+    async (request, reply) => {
+      for (const key of ['region', 'variable', 'model', 'truth'] as const) {
+        const val = request.query[key];
+        if (val !== undefined && typeof val !== 'string') {
+          return reply.code(400).send({
+            error: `Invalid "${key}" parameter. Expected a string value.`,
+          });
+        }
+      }
+
+      const rawRegion = ((request.query.region as string | undefined) ?? 'global')
+        .trim()
+        .toLowerCase();
+      if (!VERIFICATION_REGIONS.includes(rawRegion as VerificationRegion)) {
+        return reply.code(400).send({
+          error: `Invalid "region" parameter. Expected one of: ${VERIFICATION_REGIONS.join(', ')}.`,
+        });
+      }
+      const region = rawRegion as VerificationRegion;
+
+      const rawVar = ((request.query.variable as string | undefined) ?? 'temp')
+        .trim()
+        .toLowerCase();
+      if (!VERIFICATION_VARIABLES.includes(rawVar as VerificationVariable)) {
+        return reply.code(400).send({
+          error: `Invalid "variable" parameter. Expected one of: ${VERIFICATION_VARIABLES.join(', ')}.`,
+        });
+      }
+      const variable = rawVar as VerificationVariable;
+
+      const rawModelQuery = request.query.model as string | undefined;
+      let requestedModels: WeatherModelId[] = [...WEATHER_MODELS];
+      if (rawModelQuery && rawModelQuery.trim() !== '') {
+        const parsedModels: WeatherModelId[] = [];
+        for (const part of rawModelQuery.split(',')) {
+          const m = parseWeatherModelParam(part);
+          if (!m) {
+            return reply.code(400).send({
+              error: `Invalid "model" parameter "${part.trim()}". Expected one of: gfs, ifs, aifs, gfs_ml.`,
+            });
+          }
+          if (!parsedModels.includes(m)) {
+            parsedModels.push(m);
+          }
+        }
+        requestedModels = parsedModels;
+      }
+
+      const rawTruthQuery = request.query.truth as string | undefined;
+      if (rawTruthQuery !== undefined && rawTruthQuery.trim() !== '') {
+        if (!TRUTH_ID_PATTERN.test(rawTruthQuery.trim())) {
+          return reply.code(400).send({
+            error: 'Invalid "truth" parameter.',
+          });
+        }
+      }
+
+      // Fetch all records matching region + variable + requested models so we can list available truth sources
+      const allDocs = await verificationCollection
+        .find(
+          {
+            region,
+            variable,
+            model: { $in: requestedModels },
+          },
+          { projection: { _id: 0 } },
+        )
+        .sort({ leadHour: 1 })
+        .toArray();
+
+      const truthLabelById = new Map<string, string>();
+      for (const doc of allDocs) {
+        if (!truthLabelById.has(doc.truthSource)) {
+          truthLabelById.set(doc.truthSource, doc.truthLabel || doc.truthSource);
+        }
+      }
+
+      const availableTruthSources = Array.from(truthLabelById.entries()).map(([id, label]) => ({
+        id,
+        label,
+      }));
+
+      // Default truth selection: prefer ERA5 when available, else GFS+IFS consensus mean, else first available
+      let selectedTruth: string | null = null;
+      if (rawTruthQuery && rawTruthQuery.trim() !== '') {
+        const reqTruth = rawTruthQuery.trim();
+        selectedTruth = truthLabelById.has(reqTruth) ? reqTruth : reqTruth;
+      } else if (truthLabelById.has('era5')) {
+        selectedTruth = 'era5';
+      } else if (truthLabelById.has('consensus_gfs_ifs')) {
+        selectedTruth = 'consensus_gfs_ifs';
+      } else if (availableTruthSources.length > 0) {
+        selectedTruth = availableTruthSources[0].id;
+      }
+
+      const filtered = selectedTruth
+        ? allDocs.filter((doc) => doc.truthSource === selectedTruth)
+        : [];
+
+      let periodStartMs: number | null = null;
+      let periodEndMs: number | null = null;
+      let maxSampleRuns = 0;
+      let biasNote = DEFAULT_OWN_ANALYSIS_NOTE;
+
+      const byModel = new Map<WeatherModelId, VerificationRecord[]>();
+      for (const m of requestedModels) {
+        byModel.set(m, []);
+      }
+
+      for (const doc of filtered) {
+        byModel.get(doc.model)?.push(doc);
+        if (doc.n > maxSampleRuns) {
+          maxSampleRuns = doc.n;
+        }
+        if (doc.ownAnalysisBiasNote) {
+          biasNote = doc.ownAnalysisBiasNote;
+        }
+        const ps = toIsoOrNull(doc.periodStart);
+        const pe = toIsoOrNull(doc.periodEnd);
+        if (ps) {
+          const ms = Date.parse(ps);
+          if (!Number.isNaN(ms) && (periodStartMs === null || ms < periodStartMs)) {
+            periodStartMs = ms;
+          }
+        }
+        if (pe) {
+          const ms = Date.parse(pe);
+          if (!Number.isNaN(ms) && (periodEndMs === null || ms > periodEndMs)) {
+            periodEndMs = ms;
+          }
+        }
+      }
+
+      const series: VerificationModelSeries[] = requestedModels.map((modelId) => {
+        const desc = WEATHER_MODEL_CATALOG[modelId];
+        const rows = (byModel.get(modelId) ?? []).sort((a, b) => a.leadHour - b.leadHour);
+        return {
+          model: desc.id,
+          label: desc.label,
+          shortLabel: desc.shortLabel,
+          kind: desc.kind,
+          color: desc.color,
+          points: rows.map((r) => ({
+            leadHour: r.leadHour,
+            rmse: r.rmse,
+            persistenceRmse: r.persistenceRmse,
+            bias: r.bias,
+            skillScore: r.skillScore,
+            n: r.n,
+          })),
+        };
+      });
+
+      const response: VerificationSummaryResponse = {
+        region,
+        variable,
+        unit: filtered[0]?.unit ?? UNIT_BY_VAR[variable],
+        truthSource: selectedTruth,
+        truthLabel:
+          (selectedTruth && truthLabelById.get(selectedTruth)) ??
+          'GFS + IFS Analysis Mean (pending runs)',
+        availableTruthSources,
+        ownAnalysisBiasNote: biasNote,
+        periodStart: periodStartMs !== null ? new Date(periodStartMs).toISOString() : null,
+        periodEnd: periodEndMs !== null ? new Date(periodEndMs).toISOString() : null,
+        maxSampleRuns,
+        smallSampleWarning: maxSampleRuns < 10,
+        series,
+      };
+
+      reply.header('Cache-Control', 'public, max-age=60');
+      return response;
+    },
+  );
+
+  app.get<{ Querystring: VerificationCyclonesQuery }>(
+    '/api/verification/cyclones',
+    async (request, reply) => {
+      for (const key of ['model', 'truthLevel'] as const) {
+        const val = request.query[key];
+        if (val !== undefined && typeof val !== 'string') {
+          return reply.code(400).send({
+            error: `Invalid "${key}" parameter. Expected a string value.`,
+          });
+        }
+      }
+
+      const rawModelQuery = request.query.model as string | undefined;
+      let requestedModels: WeatherModelId[] = [...WEATHER_MODELS];
+      if (rawModelQuery && rawModelQuery.trim() !== '') {
+        const parsedModels: WeatherModelId[] = [];
+        for (const part of rawModelQuery.split(',')) {
+          const m = parseWeatherModelParam(part);
+          if (!m) {
+            return reply.code(400).send({
+              error: `Invalid "model" parameter "${part.trim()}". Expected one of: gfs, ifs, aifs, gfs_ml.`,
+            });
+          }
+          if (!parsedModels.includes(m)) {
+            parsedModels.push(m);
+          }
+        }
+        requestedModels = parsedModels;
+      }
+
+      const rawLevel = (request.query.truthLevel as string | undefined)?.trim().toLowerCase();
+      if (rawLevel && rawLevel !== 'provisional' && rawLevel !== 'final') {
+        return reply.code(400).send({
+          error: 'Invalid "truthLevel" parameter. Expected "provisional" or "final".',
+        });
+      }
+
+      const allDocs = await cycloneVerificationCollection
+        .find({ model: { $in: requestedModels } }, { projection: { _id: 0 } })
+        .sort({ leadHour: 1 })
+        .toArray();
+
+      const levelsSet = new Set<'provisional' | 'final'>();
+      for (const doc of allDocs) {
+        if (doc.truthLevel === 'provisional' || doc.truthLevel === 'final') {
+          levelsSet.add(doc.truthLevel);
+        }
+      }
+      const availableTruthLevels = Array.from(levelsSet);
+
+      let selectedLevel: 'provisional' | 'final' | null = null;
+      if (rawLevel === 'provisional' || rawLevel === 'final') {
+        selectedLevel = rawLevel;
+      } else if (levelsSet.has('final')) {
+        selectedLevel = 'final';
+      } else if (levelsSet.has('provisional')) {
+        selectedLevel = 'provisional';
+      }
+
+      const filtered = selectedLevel
+        ? allDocs.filter((d) => d.truthLevel === selectedLevel)
+        : [];
+
+      const stormSet = new Set<string>();
+      let maxSamples = 0;
+      let periodStartMs: number | null = null;
+      let periodEndMs: number | null = null;
+
+      const byModel = new Map<WeatherModelId, CycloneVerificationRecord[]>();
+      for (const m of requestedModels) {
+        byModel.set(m, []);
+      }
+
+      for (const doc of filtered) {
+        byModel.get(doc.model)?.push(doc);
+        if (doc.n > maxSamples) {
+          maxSamples = doc.n;
+        }
+        for (const sid of doc.stormIds ?? []) {
+          stormSet.add(sid);
+        }
+        const ps = toIsoOrNull(doc.periodStart);
+        const pe = toIsoOrNull(doc.periodEnd);
+        if (ps) {
+          const ms = Date.parse(ps);
+          if (!Number.isNaN(ms) && (periodStartMs === null || ms < periodStartMs)) {
+            periodStartMs = ms;
+          }
+        }
+        if (pe) {
+          const ms = Date.parse(pe);
+          if (!Number.isNaN(ms) && (periodEndMs === null || ms > periodEndMs)) {
+            periodEndMs = ms;
+          }
+        }
+      }
+
+      const series: CycloneVerificationModelSeries[] = requestedModels.map((modelId) => {
+        const desc = WEATHER_MODEL_CATALOG[modelId];
+        const rows = (byModel.get(modelId) ?? []).sort((a, b) => a.leadHour - b.leadHour);
+        return {
+          model: desc.id,
+          label: desc.label,
+          shortLabel: desc.shortLabel,
+          kind: desc.kind,
+          color: desc.color,
+          points: rows.map((r) => ({
+            leadHour: r.leadHour,
+            meanErrorKm: r.meanErrorKm,
+            medianErrorKm: r.medianErrorKm,
+            n: r.n,
+            nStorms: r.nStorms,
+          })),
+        };
+      });
+
+      // Also include latest tracked storms & their per-model tracks for inspection
+      const trackedStorms: CycloneVerificationResponse['trackedStorms'] = [];
+      if (cycloneForecastsCollection) {
+        const recentForecasts = await cycloneForecastsCollection
+          .find({}, { projection: { _id: 0 } })
+          .sort({ initTime: -1 })
+          .limit(60)
+          .toArray();
+
+        const stormMap = new Map<
+          string,
+          { eventId: string; stormName: string; byModel: Map<WeatherModelId, CycloneModelTrack> }
+        >();
+
+        for (const fc of recentForecasts) {
+          let entry = stormMap.get(fc.eventId);
+          if (!entry) {
+            entry = {
+              eventId: fc.eventId,
+              stormName: fc.stormName,
+              byModel: new Map(),
+            };
+            stormMap.set(fc.eventId, entry);
+          }
+          if (!entry.byModel.has(fc.model)) {
+            entry.byModel.set(fc.model, {
+              model: fc.model,
+              initTime: toIsoOrNull(fc.initTime) ?? '',
+              runId: fc.runId,
+              lostAtLeadH: fc.lostAtLeadH,
+              points: fc.points,
+            });
+          }
+        }
+
+        for (const entry of stormMap.values()) {
+          trackedStorms.push({
+            eventId: entry.eventId,
+            stormName: entry.stormName,
+            models: WEATHER_MODELS.map((m) => entry.byModel.get(m)).filter(
+              (t): t is CycloneModelTrack => Boolean(t),
+            ),
+          });
+        }
+      }
+
+      const totalStorms = stormSet.size;
+      const response: CycloneVerificationResponse = {
+        truthLevel: selectedLevel,
+        truthSource:
+          filtered[0]?.truthSource ??
+          (selectedLevel === 'final'
+            ? 'NOAA NCEI IBTrACS v04r01 (final)'
+            : 'GDACS observed track (provisional)'),
+        availableTruthLevels,
+        periodStart: periodStartMs !== null ? new Date(periodStartMs).toISOString() : null,
+        periodEnd: periodEndMs !== null ? new Date(periodEndMs).toISOString() : null,
+        totalStorms,
+        maxSamples,
+        smallSampleWarning: totalStorms < 5,
+        series,
+        trackedStorms,
+      };
+
+      reply.header('Cache-Control', 'public, max-age=60');
+      return response;
+    },
+  );
+
+  // Serve Milestone 5 SE Asia ML Training & Evaluation Report JSON (runtime weather dir, else committed ml/models bundle)
+  const routeDir = path.dirname(fileURLToPath(import.meta.url));
+  const trainingReportPath = path.resolve(routeDir, '../../public/weather/training_report.json');
+  const bundledTrainingReportPath = path.resolve(routeDir, '../../../ml/models/evaluation_report.json');
+  const driftMonitorPath = path.resolve(routeDir, '../../public/weather/drift_monitor.json');
+
+  app.get('/api/verification/training-report', async (_request, reply) => {
+    for (const candidate of [trainingReportPath, bundledTrainingReportPath]) {
+      try {
+        const raw = await fs.readFile(candidate, 'utf-8');
+        const parsed = JSON.parse(raw);
+        reply.header('Cache-Control', 'public, max-age=60');
+        return parsed;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (code === 'ENOENT') {
+          continue;
+        }
+        throw err;
+      }
+    }
+    return reply.code(404).send({
+      error: 'ML training report not yet generated.',
+    });
+  });
+
+  // Serve rolling 14-day / 30-day GFS-ML vs raw GFS closeness-to-ERA5 drift monitor JSON
+  app.get('/api/verification/drift', async (_request, reply) => {
+    try {
+      const raw = await fs.readFile(driftMonitorPath, 'utf-8');
+      const parsed = JSON.parse(raw);
+      reply.header('Cache-Control', 'public, max-age=60');
+      return parsed;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code === 'ENOENT') {
+        return reply.code(404).send({
+          error: 'Drift monitor report not yet generated.',
+        });
+      }
+      throw err;
+    }
+  });
+}
