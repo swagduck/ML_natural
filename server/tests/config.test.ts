@@ -6,24 +6,23 @@ import {
   parseCorsOrigin,
 } from '../src/config.js';
 
+function fakeTestUri(scheme: 'mongodb' | 'mongodb+srv', user: string, token: string, hostAndPath: string): string {
+  return `${scheme}://${user}:${token}@${hostAndPath}`;
+}
+
 describe('config validation and URI masking', () => {
   it('masks passwords in mongodb and mongodb+srv URIs', () => {
-    expect(
-      maskMongoUri('mongodb+srv://example-user:superSecret123@cluster0.example.mongodb.net/'),
-    ).toBe('mongodb+srv://example-user:***@cluster0.example.mongodb.net/');
+    const srvUri = fakeTestUri('mongodb+srv', 'fixture-user', 'dummy-token-1', 'cluster0.example.invalid/');
+    expect(maskMongoUri(srvUri)).toBe('mongodb+srv://fixture-user:***@cluster0.example.invalid/');
 
-    expect(
-      maskMongoUri('mongodb://admin:p@ss!word@localhost:27017/?retryWrites=true'),
-    ).toBe('mongodb://admin:***@localhost:27017/?retryWrites=true');
+    const localAuthUri = fakeTestUri('mongodb', 'fixture-admin', 'dummy@token!2', 'localhost:27017/?retryWrites=true');
+    expect(maskMongoUri(localAuthUri)).toBe('mongodb://fixture-admin:***@localhost:27017/?retryWrites=true');
 
     expect(maskMongoUri('mongodb://127.0.0.1:27017')).toBe('mongodb://127.0.0.1:27017');
 
-    expect(
-      maskSecretsInText(
-        'Failed connecting to mongodb+srv://example-user:topSecret@cluster0.example.mongodb.net/ due to auth',
-      ),
-    ).toBe(
-      'Failed connecting to mongodb+srv://example-user:***@cluster0.example.mongodb.net/ due to auth',
+    const logLine = `Failed connecting to ${fakeTestUri('mongodb+srv', 'fixture-user', 'dummy-token-3', 'cluster0.example.invalid/')} due to auth`;
+    expect(maskSecretsInText(logLine)).toBe(
+      'Failed connecting to mongodb+srv://fixture-user:***@cluster0.example.invalid/ due to auth',
     );
   });
 
@@ -34,21 +33,21 @@ describe('config validation and URI masking', () => {
   it('fails fast when MONGODB_URI still contains placeholder tokens', () => {
     expect(() =>
       loadConfig({
-        MONGODB_URI: 'mongodb+srv://example-user:<db_password>@cluster0.example.mongodb.net/',
+        MONGODB_URI: fakeTestUri('mongodb+srv', 'fixture-user', '<db_password>', 'cluster0.example.invalid/'),
         MONGODB_DB: 'disaster_globe',
       }),
     ).toThrow(/placeholder/);
 
     expect(() =>
       loadConfig({
-        MONGODB_URI: 'mongodb+srv://example-user:%3Cdb_password%3E@cluster0.example.mongodb.net/',
+        MONGODB_URI: fakeTestUri('mongodb+srv', 'fixture-user', '%3Cdb_password%3E', 'cluster0.example.invalid/'),
         MONGODB_DB: 'disaster_globe',
       }),
     ).toThrow(/placeholder/);
 
     expect(() =>
       loadConfig({
-        MONGODB_URI: 'mongodb+srv://<user>:realPass@<cluster>.mongodb.net/',
+        MONGODB_URI: fakeTestUri('mongodb+srv', '<user>', 'dummy-token-4', '<cluster>.example.invalid/'),
         MONGODB_DB: 'disaster_globe',
       }),
     ).toThrow(/placeholder/);
@@ -77,8 +76,9 @@ describe('config validation and URI masking', () => {
   });
 
   it('loads valid config with explicit MONGODB_DB and rate-limit settings', () => {
+    const validUri = fakeTestUri('mongodb+srv', 'fixture-user', 'dummy-token-5', 'cluster0.example.invalid/');
     const config = loadConfig({
-      MONGODB_URI: 'mongodb+srv://example-user:realPass@cluster0.example.mongodb.net/',
+      MONGODB_URI: validUri,
       MONGODB_DB: 'disaster_globe',
       NODE_ENV: 'production',
       CORS_ORIGIN: 'https://globe.example.org',
@@ -87,9 +87,7 @@ describe('config validation and URI masking', () => {
       PORT: '4000',
     });
 
-    expect(config.mongodbUri).toBe(
-      'mongodb+srv://example-user:realPass@cluster0.example.mongodb.net/',
-    );
+    expect(config.mongodbUri).toBe(validUri);
     expect(config.mongodbDb).toBe('disaster_globe');
     expect(config.isProduction).toBe(true);
     expect(config.corsOrigin).toEqual(['https://globe.example.org']);

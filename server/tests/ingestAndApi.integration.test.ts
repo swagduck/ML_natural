@@ -475,10 +475,9 @@ describe('MongoDB indexes, multi-source dedupe ingest, and API endpoints', () =>
       rateLimit: { max: 2, timeWindow: 60_000 },
       logger: false,
     });
+    const fakeBoomUri = ['mongodb+srv://', 'fixture-user', ':', 'dummy-token', '@cluster0.example.invalid/'].join('');
     prodApp.get('/api/test-boom', async () => {
-      throw new Error(
-        'Database failure on mongodb+srv://example-user:secretPwd@cluster0.example.mongodb.net/',
-      );
+      throw new Error(`Database failure on ${fakeBoomUri}`);
     });
 
     try {
@@ -506,9 +505,7 @@ describe('MongoDB indexes, multi-source dedupe ingest, and API endpoints', () =>
         logger: false,
       });
       prodApp2.get('/api/test-boom', async () => {
-        throw new Error(
-          'Database failure on mongodb+srv://example-user:secretPwd@cluster0.example.mongodb.net/',
-        );
+        throw new Error(`Database failure on ${fakeBoomUri}`);
       });
       try {
         const boom = await prodApp2.inject({ method: 'GET', url: '/api/test-boom' });
