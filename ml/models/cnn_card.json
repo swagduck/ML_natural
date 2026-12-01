@@ -1,0 +1,246 @@
+{
+  "model": "unet_cnn",
+  "modelType": "3-level Residual U-Net CNN (PyTorch AMP fp16)",
+  "createdAt": "2026-12-01T09:38:28Z",
+  "device": "NVIDIA GeForce RTX 3050 Laptop GPU",
+  "cudaUsed": true,
+  "mixedPrecisionFp16": true,
+  "paramCount": 1767218,
+  "peakVramBytes": 499046912,
+  "peakVramMB": 475.93,
+  "trainingPeriod": [
+    "2022-01-01",
+    "2024-12-24"
+  ],
+  "validationPeriod": [
+    "2025-01-01",
+    "2025-06-22"
+  ],
+  "testPeriodUntouched": [
+    "2025-07-01",
+    "2026-11-09"
+  ],
+  "splitDateCounts": {
+    "train": 273,
+    "val": 44,
+    "test": 125
+  },
+  "trainFieldSamples": 1638,
+  "valFieldSamples": 264,
+  "features": [
+    "gfs_t2m_c",
+    "gfs_u10",
+    "gfs_v10",
+    "gfs_wind_speed",
+    "gfs_mslp_hpa",
+    "lead_hour",
+    "sin_doy",
+    "cos_doy",
+    "sin_hour",
+    "cos_hour",
+    "lat",
+    "lon",
+    "elevation_m",
+    "land_sea_mask",
+    "t2m_nb3_mean",
+    "t2m_nb3_std",
+    "wind_nb3_mean",
+    "wind_nb3_std"
+  ],
+  "dataSources": [
+    "NOAA GFS 0.5\u00b0 (00Z)",
+    "ERA5 Reanalysis (Earthmover AWS / Google ARCO-ERA5)"
+  ],
+  "gfsDriftNotes": [
+    "2022-11-29 (NWS SCN 22-104 Updated): NOAA GFS upgraded from v16.2.2 to v16.3.0 (1200 UTC run).",
+    "2024-07-02 (NWS SCN 24-65): Minor operational GFS v16.3.16 update.",
+    "GFS v17 (coupled atmosphere-ocean-ice-wave, C1152): planned, date unconfirmed (NWS PNS 26-29 Updated on 2026-10-28 revised the target to late 2027; no formal SCN has been issued)."
+  ],
+  "hyperparameters": {
+    "epochsMax": 45,
+    "bestEpoch": 11,
+    "epochsRan": 19,
+    "batchSize": 16,
+    "baseChannels": 48,
+    "lr": 0.001,
+    "weightDecay": 0.0001,
+    "patience": 8,
+    "seed": 42
+  },
+  "seed": 42,
+  "totalTrainTimeSec": 125.7,
+  "valMetrics": {
+    "t2m": {
+      "rawGfsValRmse": 1.4632,
+      "valRmse": 0.8641,
+      "valRmseGainPct": 40.94
+    },
+    "wind": {
+      "rawGfsValRmse": 1.5405,
+      "valRmse": 1.0622,
+      "valRmseGainPct": 31.05
+    }
+  },
+  "learningCurve": [
+    {
+      "epoch": 1,
+      "trainT2mRmse": 1.1032,
+      "valT2mRmse": 1.0251,
+      "trainWindRmse": 1.2886,
+      "valWindRmse": 1.1418,
+      "valCombinedLoss": 0.50254
+    },
+    {
+      "epoch": 2,
+      "trainT2mRmse": 0.9524,
+      "valT2mRmse": 0.9829,
+      "trainWindRmse": 1.1732,
+      "valWindRmse": 1.1327,
+      "valCombinedLoss": 0.47908
+    },
+    {
+      "epoch": 3,
+      "trainT2mRmse": 0.896,
+      "valT2mRmse": 0.9591,
+      "trainWindRmse": 1.1505,
+      "valWindRmse": 1.1058,
+      "valCombinedLoss": 0.45641
+    },
+    {
+      "epoch": 4,
+      "trainT2mRmse": 0.8732,
+      "valT2mRmse": 0.9189,
+      "trainWindRmse": 1.1388,
+      "valWindRmse": 1.0978,
+      "valCombinedLoss": 0.43564
+    },
+    {
+      "epoch": 5,
+      "trainT2mRmse": 0.8497,
+      "valT2mRmse": 0.927,
+      "trainWindRmse": 1.1235,
+      "valWindRmse": 1.0849,
+      "valCombinedLoss": 0.43338
+    },
+    {
+      "epoch": 6,
+      "trainT2mRmse": 0.837,
+      "valT2mRmse": 0.9062,
+      "trainWindRmse": 1.1164,
+      "valWindRmse": 1.0886,
+      "valCombinedLoss": 0.42636
+    },
+    {
+      "epoch": 7,
+      "trainT2mRmse": 0.8178,
+      "valT2mRmse": 0.8947,
+      "trainWindRmse": 1.1057,
+      "valWindRmse": 1.077,
+      "valCombinedLoss": 0.41655
+    },
+    {
+      "epoch": 8,
+      "trainT2mRmse": 0.8037,
+      "valT2mRmse": 0.895,
+      "trainWindRmse": 1.0953,
+      "valWindRmse": 1.0887,
+      "valCombinedLoss": 0.4218
+    },
+    {
+      "epoch": 9,
+      "trainT2mRmse": 0.8016,
+      "valT2mRmse": 0.8753,
+      "trainWindRmse": 1.0891,
+      "valWindRmse": 1.0699,
+      "valCombinedLoss": 0.40565
+    },
+    {
+      "epoch": 10,
+      "trainT2mRmse": 0.7884,
+      "valT2mRmse": 0.873,
+      "trainWindRmse": 1.0778,
+      "valWindRmse": 1.0695,
+      "valCombinedLoss": 0.40457
+    },
+    {
+      "epoch": 11,
+      "trainT2mRmse": 0.776,
+      "valT2mRmse": 0.8641,
+      "trainWindRmse": 1.0661,
+      "valWindRmse": 1.0622,
+      "valCombinedLoss": 0.39792
+    },
+    {
+      "epoch": 12,
+      "trainT2mRmse": 0.7739,
+      "valT2mRmse": 0.8712,
+      "trainWindRmse": 1.0521,
+      "valWindRmse": 1.067,
+      "valCombinedLoss": 0.40277
+    },
+    {
+      "epoch": 13,
+      "trainT2mRmse": 0.7653,
+      "valT2mRmse": 0.8587,
+      "trainWindRmse": 1.0467,
+      "valWindRmse": 1.0688,
+      "valCombinedLoss": 0.39864
+    },
+    {
+      "epoch": 14,
+      "trainT2mRmse": 0.7534,
+      "valT2mRmse": 0.876,
+      "trainWindRmse": 1.0325,
+      "valWindRmse": 1.0627,
+      "valCombinedLoss": 0.40284
+    },
+    {
+      "epoch": 15,
+      "trainT2mRmse": 0.7513,
+      "valT2mRmse": 0.8563,
+      "trainWindRmse": 1.0192,
+      "valWindRmse": 1.0692,
+      "valCombinedLoss": 0.39788
+    },
+    {
+      "epoch": 16,
+      "trainT2mRmse": 0.7434,
+      "valT2mRmse": 0.8618,
+      "trainWindRmse": 1.0085,
+      "valWindRmse": 1.0651,
+      "valCombinedLoss": 0.39824
+    },
+    {
+      "epoch": 17,
+      "trainT2mRmse": 0.7402,
+      "valT2mRmse": 0.8659,
+      "trainWindRmse": 0.9963,
+      "valWindRmse": 1.0666,
+      "valCombinedLoss": 0.40052
+    },
+    {
+      "epoch": 18,
+      "trainT2mRmse": 0.7312,
+      "valT2mRmse": 0.8624,
+      "trainWindRmse": 0.9812,
+      "valWindRmse": 1.0895,
+      "valCombinedLoss": 0.40911
+    },
+    {
+      "epoch": 19,
+      "trainT2mRmse": 0.7257,
+      "valT2mRmse": 0.858,
+      "trainWindRmse": 0.9678,
+      "valWindRmse": 1.0841,
+      "valCombinedLoss": 0.40503
+    }
+  ],
+  "gfsV16UpgradeNote": "Trained on GFS v16-era data; accuracy may change after a GFS upgrade.",
+  "era5ConsistencyNote": "Earthmover ERA5 (train, 2022\u20132024) and Google ARCO-ERA5 (val/test, 2025\u20132026) use the identical separable 3\u00d73 binomial anti-aliasing 0.25\u00b0\u21920.5\u00b0 regridding (verified max_abs \u2264 0.016 \u00b0C / 0.007 m/s on overlap dates). Recent ARCO-ERA5 months (within the ~2\u20133 month Copernicus consolidation lag) may be ERA5T (preliminary).",
+  "era5ReanalysisNote": "ERA5 is a gridded atmospheric reanalysis, not station observations. All comparisons against ERA5 measure closeness to ERA5; ERA5 also smooths tropical cyclone peak winds relative to higher-resolution NWP and best-track observations.",
+  "windStormGuard": {
+    "lowMs": 14.0,
+    "highMs": 20.0,
+    "tunedOn": "validation split only (44 dates, 2025-01-01..2025-06-22)"
+  }
+}
