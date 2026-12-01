@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%230b132b' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%2338bdf8'/%3E%3C/svg%3E"
+    />
+    <title>Disaster Globe — Live Global Hazards &amp; Weather</title>
+  </head>
+  <body>
+    <main id="app-shell" class="app">
+      <!-- 3D Globe Canvas (z-index: var(--z-globe)) -->
+      <div
+        id="globe-container"
+        class="globe-container"
+        aria-label="Interactive 3D Global Disaster and Weather Globe"
+      ></div>
+
+      <!-- Unified non-blocking UI shell (pointer-events: none; children opt in) -->
+      <div class="ui-shell">
+        <!-- Scrim for tablet drawers & phone bottom sheets (z-index: var(--z-scrim)) -->
+        <div id="layout-scrim" class="layout-scrim" aria-hidden="true" inert></div>
+
+        <!-- Single Top Bar (holds nav buttons + docked dev FPS strip) -->
+        <header id="top-bar" class="top-bar" data-ui-surface="topbar">
+          <div class="top-bar-left">
+            <button
+              id="nav-events-btn"
+              class="nav-pill-btn"
+              type="button"
+              aria-controls="left-dock"
+              aria-expanded="true"
+            >
+              <svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path fill="currentColor" d="M2 3.5h12v1.5H2zm0 4h12V9H2zm0 4h8V13H2z" />
+              </svg>
+              <span class="nav-label">Events</span>
+            </button>
+          </div>
+
+          <div id="top-bar-center" class="top-bar-center">
+            <!-- Dev-only GPU Perf overlay mounts here (hidden by default, toggled with F) -->
+          </div>
+
+          <div class="top-bar-right">
+            <button
+              id="nav-near-btn"
+              class="nav-pill-btn nav-near-btn"
+              type="button"
+              aria-controls="right-dock"
+              aria-expanded="false"
+            >
+              <svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M8 1.5a4.5 4.5 0 0 0-4.5 4.5c0 3.1 4.5 8.5 4.5 8.5s4.5-5.4 4.5-8.5A4.5 4.5 0 0 0 8 1.5zm0 6.2a1.7 1.7 0 1 1 0-3.4 1.7 1.7 0 0 1 0 3.4z"
+                />
+              </svg>
+              <span id="nav-near-label" class="nav-label">Near me</span>
+              <span id="nav-near-badge" class="nav-alert-badge" hidden>0</span>
+            </button>
+            <button
+              id="nav-layers-btn"
+              class="nav-pill-btn"
+              type="button"
+              aria-controls="right-dock"
+              aria-expanded="false"
+            >
+              <svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M8 1.5 1.5 5 8 8.5 14.5 5 8 1.5zm0 8.5L2.6 7.1 1.5 7.7 8 11.2l6.5-3.5-1.1-.6L8 10zm0 2.7L2.6 9.8l-1.1.6L8 13.9l6.5-3.5-1.1-.6L8 12.7z"
+                />
+              </svg>
+              <span class="nav-label">Layers</span>
+            </button>
+            <button
+              id="nav-lab-btn"
+              class="nav-pill-btn nav-lab-btn"
+              type="button"
+              aria-controls="right-dock"
+              aria-expanded="false"
+            >
+              <svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M2 13V3h1.5v8.5h10.5V13H2zm2.5-3 2.8-3.5 2.4 2 3-4.2 1.2.9-3.9 5.4-2.5-2.1L5.7 11 4.5 10z"
+                />
+              </svg>
+              <span class="nav-label nav-label-full">Model Lab</span>
+              <span class="nav-label nav-label-short" aria-hidden="true">Lab</span>
+            </button>
+            <button
+              id="nav-credits-btn"
+              class="nav-icon-btn top-credits-btn"
+              type="button"
+              data-credits-toggle="1"
+              aria-controls="credits-popover"
+              aria-expanded="false"
+              aria-label="Data sources and attribution"
+              title="Data sources and attribution"
+            >
+              i
+            </button>
+          </div>
+        </header>
+
+        <!-- Left Dock: Collapsible to a slim rail on desktop; overlay drawer on tablet; bottom/side sheet on phone -->
+        <aside
+          id="left-dock"
+          class="dock-panel left-dock glass-panel is-open"
+          data-ui-surface="left-dock"
+          aria-label="Active Disaster Events"
+        >
+          <!-- Desktop Slim Rail (visible only when collapsed to rail on desktop) -->
+          <div class="left-rail" aria-label="Collapsed Events Rail">
+            <button
+              id="left-rail-expand"
+              class="rail-btn"
+              type="button"
+              aria-label="Expand Events panel"
+              title="Expand Events panel"
+            >
+              <svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path fill="currentColor" d="M2 3.5h12v1.5H2zm0 4h12V9H2zm0 4h8V13H2z" />
+              </svg>
+              <span class="rail-label">Events</span>
+              <span id="rail-event-count" class="rail-badge">0</span>
+            </button>
+          </div>
+
+          <!-- Phone Bottom-Sheet Drag Handle & Snap Bar -->
+          <div class="sheet-chrome" data-sheet-handle="events">
+            <div class="sheet-grabber" aria-hidden="true"></div>
+            <div class="sheet-chrome-row">
+              <span class="sheet-chrome-title">Events</span>
+              <div class="sheet-snap-group" role="group" aria-label="Sheet height">
+                <button type="button" class="snap-btn" data-sheet-snap="peek" aria-pressed="false">Peek</button>
+                <button type="button" class="snap-btn is-active" data-sheet-snap="half" aria-pressed="true">Half</button>
+                <button type="button" class="snap-btn" data-sheet-snap="full" aria-pressed="false">Full</button>
+              </div>
+              <button
+                type="button"
+                class="dock-close-btn"
+                id="left-sheet-close"
+                aria-label="Close Events sheet"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+
+          <!-- Full Event List Content -->
+          <div id="left-dock-content" class="dock-inner">
+            <header class="sidebar-header">
+              <div class="sidebar-title-row">
+                <span id="status-dot" class="status-dot status-loading" aria-hidden="true"></span>
+                <h1>Disaster Globe</h1>
+                <button
+                  id="toggle-rotate"
+                  class="pill-btn"
+                  type="button"
+                  aria-pressed="true"
+                  aria-label="Toggle globe auto-rotation"
+                >
+                  Rotate: On
+                </button>
+                <button
+                  id="left-dock-collapse"
+                  class="dock-icon-btn"
+                  type="button"
+                  aria-label="Collapse Events panel"
+                  title="Collapse to rail"
+                >
+                  ‹
+                </button>
+              </div>
+              <p id="status-summary" class="sidebar-subtitle" aria-live="polite">
+                Loading global hazard feeds…
+              </p>
+              <div class="sidebar-meta">
+                <span id="last-updated">Syncing…</span>
+                <span class="meta-sep">•</span>
+                <span>Refresh 5m</span>
+              </div>
+              <p id="error-banner" class="error-banner" role="alert" hidden></p>
+            </header>
+
+            <div class="sidebar-controls">
+              <div class="search-wrap">
+                <input
+                  id="event-search"
+                  class="search-input"
+                  type="search"
+                  placeholder="Search title, country, or type…"
+                  aria-label="Search disaster events"
+                  autocomplete="off"
+                />
+                <button
+                  id="search-clear"
+                  class="search-clear"
+                  type="button"
+                  aria-label="Clear search"
+                  hidden
+                >
+                  ×
+                </button>
+              </div>
+
+              <div
+                id="time-range-group"
+                class="time-range-group"
+                role="group"
+                aria-label="Time range filter"
+              >
+                <button type="button" class="range-btn is-active" data-range="active" aria-pressed="true">
+                  Active
+                </button>
+                <button type="button" class="range-btn" data-range="24h" aria-pressed="false">
+                  24h
+                </button>
+                <button type="button" class="range-btn" data-range="7d" aria-pressed="false">
+                  7d
+                </button>
+                <button type="button" class="range-btn" data-range="30d" aria-pressed="false">
+                  30d
+                </button>
+              </div>
+
+              <div
+                id="type-chips"
+                class="type-chips"
+                role="group"
+                aria-label="Filter by disaster type"
+              ></div>
+            </div>
+
+            <div id="event-list" class="event-list" tabindex="0" aria-label="Grouped active events list"></div>
+
+            <footer class="sidebar-footer">
+              <ul id="severity-legend" class="legend-list" aria-label="Severity color legend"></ul>
+            </footer>
+          </div>
+        </aside>
+
+        <!-- Right Dock: Single tabbed dock ("Layers | Details | Model Lab") -->
+        <aside
+          id="right-dock"
+          class="dock-panel right-dock glass-panel"
+          data-ui-surface="right-dock"
+          aria-label="Inspector, Layers, and Model Lab"
+          aria-hidden="true"
+          inert
+        >
+          <!-- Phone Bottom-Sheet Drag Handle & Snap Bar -->
+          <div class="sheet-chrome" data-sheet-handle="right">
+            <div class="sheet-grabber" aria-hidden="true"></div>
+            <div class="sheet-chrome-row">
+              <span class="sheet-chrome-title">Inspector</span>
+              <div class="sheet-snap-group" role="group" aria-label="Sheet height">
+                <button type="button" class="snap-btn" data-sheet-snap="peek" aria-pressed="false">Peek</button>
+                <button type="button" class="snap-btn is-active" data-sheet-snap="half" aria-pressed="true">Half</button>
+                <button type="button" class="snap-btn" data-sheet-snap="full" aria-pressed="false">Full</button>
+              </div>
+              <button
+                type="button"
+                class="dock-close-btn"
+                id="right-sheet-close"
+                aria-label="Close panel"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+
+          <!-- ARIA Tab Bar: Layers | Details | Model Lab | Near me -->
+          <header class="right-dock-header">
+            <div id="right-dock-tabs" class="dock-tablist" role="tablist" aria-label="Right panel views">
+              <button
+                id="tab-btn-layers"
+                class="dock-tab is-active"
+                type="button"
+                role="tab"
+                data-right-tab="layers"
+                aria-selected="true"
+                aria-controls="tab-panel-layers"
+                tabindex="0"
+              >
+                Layers
+              </button>
+              <button
+                id="tab-btn-details"
+                class="dock-tab"
+                type="button"
+                role="tab"
+                data-right-tab="details"
+                aria-selected="false"
+                aria-controls="tab-panel-details"
+                tabindex="-1"
+              >
+                Details
+              </button>
+              <button
+                id="tab-btn-lab"
+                class="dock-tab"
+                type="button"
+                role="tab"
+                data-right-tab="lab"
+                aria-selected="false"
+                aria-controls="tab-panel-lab"
+                tabindex="-1"
+              >
+                Lab
+              </button>
+              <button
+                id="tab-btn-near"
+                class="dock-tab"
+                type="button"
+                role="tab"
+                data-right-tab="near"
+                aria-selected="false"
+                aria-controls="tab-panel-near"
+                tabindex="-1"
+              >
+                <span id="tab-near-label">Near me</span>
+                <span id="near-tab-badge" class="tab-alert-badge" hidden>0</span>
+              </button>
+            </div>
+            <button
+              id="right-dock-close"
+              class="dock-close-btn"
+              type="button"
+              aria-label="Close right panel"
+              title="Close panel (Esc)"
+            >
+              ×
+            </button>
+          </header>
+
+          <!-- Tab Panel 1: Layers & Models -->
+          <section
+            id="tab-panel-layers"
+            class="dock-tabpanel"
+            role="tabpanel"
+            aria-labelledby="tab-btn-layers"
+          >
+            <div class="tabpanel-subhead">
+              <div id="layers-run-info" class="layers-run-info"></div>
+            </div>
+            <div id="layers-body" class="layers-body"></div>
+          </section>
+
+          <!-- Tab Panel 2: Event Details -->
+          <section
+            id="tab-panel-details"
+            class="dock-tabpanel"
+            role="tabpanel"
+            aria-labelledby="tab-btn-details"
+            hidden
+          >
+            <div id="detail-back-bar" class="detail-back-bar" hidden>
+              <button id="detail-back-near" class="detail-back-btn" type="button">
+                ← Back to Near me
+              </button>
+            </div>
+            <div id="detail-content" class="detail-content">
+              <div class="detail-empty">
+                <p>Select any hazard marker on the globe or in the Events list to inspect full details, metrics, and cyclone forecast tracks.</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- Tab Panel 3: Model Lab -->
+          <section
+            id="tab-panel-lab"
+            class="dock-tabpanel"
+            role="tabpanel"
+            aria-labelledby="tab-btn-lab"
+            hidden
+          >
+            <div class="tabpanel-subhead">
+              <p class="lab-subtitle">
+                NOAA GFS (physics) vs ECMWF IFS (physics) vs ECMWF AIFS (ML) · 1° cosine-latitude weighted verification
+              </p>
+            </div>
+            <div id="model-lab-body" class="lab-body"></div>
+          </section>
+
+          <!-- Tab Panel 4: Near Me -->
+          <section
+            id="tab-panel-near"
+            class="dock-tabpanel"
+            role="tabpanel"
+            aria-labelledby="tab-btn-near"
+            hidden
+          >
+            <div id="near-me-body" class="near-body"></div>
+          </section>
+        </aside>
+
+        <!-- Center Bottom Stack (centered strictly in free space between docks) -->
+        <div id="bottom-dock" class="bottom-dock" data-ui-surface="bottom-dock">
+          <!-- Compact Active Layer Legend Strip (stacks above time slider, collapsible/scrollable) -->
+          <div id="legend-strip" class="legend-strip glass-panel" aria-label="Active weather layer legends" hidden>
+            <button
+              id="legend-strip-toggle"
+              class="legend-strip-toggle"
+              type="button"
+              aria-expanded="true"
+              aria-controls="legend-strip-items"
+            >
+              Legends ▾
+            </button>
+            <div id="legend-strip-items" class="legend-strip-items"></div>
+          </div>
+
+          <!-- Forecast Time Slider -->
+          <section
+            id="weather-timebar"
+            class="glass-panel time-bar"
+            aria-label="Weather Forecast Time Slider"
+            hidden
+          >
+            <div class="time-bar-top">
+              <div id="time-model-run" class="time-model-run"></div>
+              <div class="time-readout">
+                <span id="time-fh" class="time-fh">+00h</span>
+                <span id="time-utc" class="time-utc">--</span>
+                <span class="meta-sep time-local-sep">•</span>
+                <span id="time-local" class="time-local">--</span>
+                <span id="time-loading" class="time-loading" hidden>Loading…</span>
+              </div>
+            </div>
+            <div class="time-bar-controls">
+              <button
+                id="time-play"
+                class="time-btn time-play-btn"
+                type="button"
+                aria-pressed="false"
+                aria-label="Play forecast playback"
+              >
+                Play
+              </button>
+              <button id="time-prev" class="time-btn time-step-btn" type="button" aria-label="Previous forecast step">
+                ‹
+              </button>
+              <input
+                id="time-range-slider"
+                class="time-slider-input"
+                type="range"
+                min="0"
+                max="0"
+                step="0.05"
+                value="0"
+                aria-label="Forecast valid time"
+              />
+              <button id="time-next" class="time-btn time-step-btn" type="button" aria-label="Next forecast step">
+                ›
+              </button>
+              <button id="time-speed" class="time-btn time-speed-btn" type="button" aria-label="Playback speed">
+                1×
+              </button>
+            </div>
+          </section>
+
+          <!-- Single-Line Footer Credits + "i" Popover Trigger -->
+          <footer id="credits-bar" class="credits-bar glass-panel" aria-label="Data source credits">
+            <span class="credits-line">
+              NOAA GFS · Contains modified data from ECMWF open data (IFS, AIFS), © 2026 ECMWF (www.ecmwf.int), CC BY 4.0 · Contains modified Copernicus Climate Change Service information 2026 (ERA5) · GeoNames (www.geonames.org), CC BY 4.0 · USGS · GDACS · NASA EONET
+            </span>
+            <button
+              id="credits-info-btn"
+              class="credits-info-btn"
+              type="button"
+              data-credits-toggle="1"
+              aria-controls="credits-popover"
+              aria-expanded="false"
+              aria-label="Show full data attribution details"
+              title="Full data attribution"
+            >
+              i
+            </button>
+          </footer>
+        </div>
+
+        <!-- Attribution Popover ("i" info, plain text only — zero external links) -->
+        <aside
+          id="credits-popover"
+          class="credits-popover glass-panel"
+          role="dialog"
+          aria-modal="false"
+          aria-labelledby="credits-popover-title"
+          aria-hidden="true"
+          hidden
+          inert
+        >
+          <div class="credits-popover-head">
+            <h2 id="credits-popover-title">Data Sources &amp; Attribution</h2>
+            <button id="credits-close" class="dock-close-btn" type="button" aria-label="Close attribution dialog">
+              ×
+            </button>
+          </div>
+          <div class="credits-popover-body">
+            <p><strong>Weather Forecasts &amp; Reanalysis Truth:</strong></p>
+            <ul>
+              <li>NOAA GFS 0.5° / 0.25° (physics-based global forecast model; U.S. Government public domain via AWS Open Data).</li>
+              <li>Contains modified data from ECMWF open data (IFS physics-based, AIFS machine-learning), © 2026 European Centre for Medium-Range Weather Forecasts (ECMWF), Source: www.ecmwf.int, published under Creative Commons Attribution 4.0 International (CC BY 4.0). ECMWF does not accept any liability whatsoever for any error or omission in the data, their availability, or for any loss or damage arising from their use.</li>
+              <li>Contains modified Copernicus Climate Change Service information 2026 (ERA5 hourly reanalysis accessed via Google Cloud ARCO-ERA5 and Earthmover AWS Open Data). Neither the European Commission nor ECMWF is responsible for any use that may be made of the Copernicus information or data it contains.</li>
+            </ul>
+            <p><strong>Global Hazards &amp; Cyclone Best Tracks:</strong></p>
+            <ul>
+              <li>USGS Earthquake Hazards Program (live GeoJSON feeds; U.S. Geological Survey public domain).</li>
+              <li>Global Disaster Alert and Coordination System (GDACS — European Commission JRC and United Nations OCHA; provisional alerts and storm tracks, indicative situational awareness only, no liability accepted).</li>
+              <li>NASA EONET v3 (Earth Observatory Natural Event Tracker; NASA open data).</li>
+              <li>NOAA NCEI IBTrACS v04r01 (International Best Track Archive for Climate Stewardship — final tropical cyclone best-track archive).</li>
+            </ul>
+            <p><strong>Offline City Search &amp; Globe Basemap:</strong></p>
+            <ul>
+              <li>Contains modified data from GeoNames cities15000 (www.geonames.org), licensed under Creative Commons Attribution 4.0 International (CC BY 4.0). Filtered to cities with population ≥ 15,000 and trimmed for offline browser search.</li>
+              <li>Globe basemap textures via three-globe (MIT) using NASA Visible Earth / Black Marble public-domain composites.</li>
+            </ul>
+          </div>
+        </aside>
+
+        <!-- In-page Near Me alert toast region (aria-live polite, docked in free center top) -->
+        <div
+          id="near-toast-region"
+          class="near-toast-region"
+          aria-live="polite"
+          aria-atomic="true"
+          hidden
+        ></div>
+
+        <!-- Hover & Point-Probe Tooltip (z-index: var(--z-tooltip), pointer-events: none) -->
+        <div id="globe-tooltip" class="globe-tooltip" role="tooltip" hidden></div>
+      </div>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
