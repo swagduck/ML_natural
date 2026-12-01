@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import type { Collection } from 'mongodb';
 import {
+  STATION_EVAL_DOMAINS,
   VERIFICATION_REGIONS,
   VERIFICATION_VARIABLES,
   WEATHER_MODELS,
@@ -13,6 +14,10 @@ import {
   type CycloneVerificationModelSeries,
   type CycloneVerificationRecord,
   type CycloneVerificationResponse,
+  type StationEvalDomain,
+  type StationEvalVariable,
+  type StationEvaluationResponse,
+  type StationVariableSuite,
   type VerificationModelSeries,
   type VerificationRecord,
   type VerificationRegion,
@@ -37,6 +42,58 @@ function toIsoOrNull(val: Date | string | null | undefined): string | null {
 }
 
 const TRUTH_ID_PATTERN = /^[a-z0-9_-]{1,40}$/i;
+const STATION_ID_PATTERN = /^[A-Za-z0-9_-]{4,24}$/;
+const STATION_EVAL_VARIABLES: readonly StationEvalVariable[] = ['t2m', 't2m_raw', 'wind'];
+
+interface VerificationStationsQuery {
+  variable?: unknown;
+  region?: unknown;
+  stationId?: unknown;
+  includeScatter?: unknown;
+}
+
+function filterStationSuiteForQuery(
+  suite: StationVariableSuite,
+  region: StationEvalDomain | null,
+  stationId: string | null,
+  includeScatter: boolean,
+): StationVariableSuite {
+  const { perStation: origPerStation, scatterByStation: origScatter, ...rest } = suite;
+  let perStation = origPerStation;
+  if (perStation && region && region !== 'box') {
+    perStation = perStation.filter((st) => {
+      if (region === 'vietnam') return st.isVietnam;
+      if (region === 'rest_of_box') return !st.isVietnam;
+      if (region === 'inland_only') return !st.isCoastalOrIsland;
+      if (region === 'coastal_island_only') return st.isCoastalOrIsland;
+      if (region === 'vietnam_inland_only') return st.isVietnam && !st.isCoastalOrIsland;
+      return st.region === region;
+    });
+  }
+  if (perStation && stationId) {
+    perStation = perStation.filter((st) => st.id === stationId);
+  }
+
+  let scatterByStation = origScatter;
+  if (!includeScatter) {
+    scatterByStation = undefined;
+  } else if (scatterByStation && stationId) {
+    scatterByStation = scatterByStation[stationId]
+      ? { [stationId]: scatterByStation[stationId] }
+      : {};
+  } else if (scatterByStation && perStation && region && region !== 'box') {
+    const allowed = new Set(perStation.map((s) => s.id));
+    scatterByStation = Object.fromEntries(
+      Object.entries(scatterByStation).filter(([id]) => allowed.has(id)),
+    );
+  }
+
+  return {
+    ...rest,
+    ...(perStation !== undefined ? { perStation } : {}),
+    ...(scatterByStation !== undefined ? { scatterByStation } : {}),
+  };
+}
 
 interface VerificationSummaryQuery {
   model?: unknown;
@@ -423,6 +480,8 @@ export async function registerVerificationRoutes(
   const trainingReportPath = path.resolve(routeDir, '../../public/weather/training_report.json');
   const bundledTrainingReportPath = path.resolve(routeDir, '../../../ml/models/evaluation_report.json');
   const driftMonitorPath = path.resolve(routeDir, '../../public/weather/drift_monitor.json');
+  const stationReportPath = path.resolve(routeDir, '../../public/weather/station_evaluation.json');
+  const bundledStationReportPath = path.resolve(routeDir, '../../../ml/models/station_evaluation.json');
 
   app.get('/api/verification/training-report', async (_request, reply) => {
     for (const candidate of [trainingReportPath, bundledTrainingReportPath]) {
@@ -461,4 +520,106 @@ export async function registerVerificationRoutes(
       throw err;
     }
   });
+
+  // Serve Milestone 6 NOAA GHCNh weather-station verification report (aggregated metrics & station metadata only; zero raw obs)
+  app.get<{ Querystring: VerificationStationsQuery }>(
+    '/api/verification/stations',
+    async (request, reply) => {
+      for (const key of ['variable', 'region', 'stationId', 'includeScatter'] as const) {
+        const val = request.query[key];
+        if (val !== undefined && typeof val !== 'string') {
+          return reply.code(400).send({
+            error: `Invalid "${key}" parameter. Expected a string value.`,
+          });
+        }
+      }
+
+      const rawVar = (request.query.variable as string | undefined)?.trim().toLowerCase();
+      let filterVar: StationEvalVariable | null = null;
+      if (rawVar && rawVar !== '') {
+        if (!STATION_EVAL_VARIABLES.includes(rawVar as StationEvalVariable)) {
+          return reply.code(400).send({
+            error: `Invalid "variable" parameter. Expected one of: ${STATION_EVAL_VARIABLES.join(', ')}.`,
+          });
+        }
+        filterVar = rawVar as StationEvalVariable;
+      }
+
+      const rawRegion = (request.query.region as string | undefined)?.trim().toLowerCase();
+      let filterRegion: StationEvalDomain | null = null;
+      if (rawRegion && rawRegion !== '') {
+        if (!STATION_EVAL_DOMAINS.includes(rawRegion as StationEvalDomain)) {
+          return reply.code(400).send({
+            error: `Invalid "region" parameter. Expected one of: ${STATION_EVAL_DOMAINS.join(', ')}.`,
+          });
+        }
+        filterRegion = rawRegion as StationEvalDomain;
+      }
+
+      const rawStationId = (request.query.stationId as string | undefined)?.trim();
+      let filterStationId: string | null = null;
+      if (rawStationId && rawStationId !== '') {
+        if (!STATION_ID_PATTERN.test(rawStationId)) {
+          return reply.code(400).send({
+            error: 'Invalid "stationId" parameter.',
+          });
+        }
+        filterStationId = rawStationId.toUpperCase();
+      }
+
+      const rawIncludeScatter = (request.query.includeScatter as string | undefined)?.trim().toLowerCase();
+      let includeScatter = true;
+      if (rawIncludeScatter && rawIncludeScatter !== '') {
+        if (rawIncludeScatter === 'true' || rawIncludeScatter === '1') {
+          includeScatter = true;
+        } else if (rawIncludeScatter === 'false' || rawIncludeScatter === '0') {
+          includeScatter = false;
+        } else {
+          return reply.code(400).send({
+            error: 'Invalid "includeScatter" parameter. Expected "true" or "false".',
+          });
+        }
+      }
+
+      let parsed: StationEvaluationResponse | null = null;
+      for (const candidate of [stationReportPath, bundledStationReportPath]) {
+        try {
+          const raw = await fs.readFile(candidate, 'utf-8');
+          parsed = JSON.parse(raw) as StationEvaluationResponse;
+          break;
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException)?.code;
+          if (code === 'ENOENT') {
+            continue;
+          }
+          throw err;
+        }
+      }
+
+      if (!parsed) {
+        return reply.code(404).send({
+          error: 'Station verification report not yet generated.',
+        });
+      }
+
+      reply.header('Cache-Control', 'public, max-age=60');
+      if (!filterVar && !filterRegion && !filterStationId && includeScatter) {
+        return parsed;
+      }
+
+      const nextVars: Partial<Record<StationEvalVariable, StationVariableSuite>> = {};
+      const targetVars: StationEvalVariable[] = filterVar ? [filterVar] : ['t2m', 't2m_raw', 'wind'];
+      for (const vk of targetVars) {
+        const suite = parsed.variables[vk];
+        if (suite) {
+          nextVars[vk] = filterStationSuiteForQuery(suite, filterRegion, filterStationId, includeScatter);
+        }
+      }
+
+      return {
+        ...parsed,
+        variables: nextVars,
+      };
+    },
+  );
 }

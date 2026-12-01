@@ -496,3 +496,248 @@ export interface DriftMonitorResponse {
   overallStatus: 'ok' | 'warn' | 'insufficient';
   windows: Record<string, DriftWindowReport>;
 }
+
+// --- Milestone 6 NOAA GHCNh Weather-Station Verification Report ---
+
+export type StationEvalVariable = 't2m' | 't2m_raw' | 'wind';
+
+export const STATION_EVAL_DOMAINS = [
+  'box',
+  'vietnam',
+  'vietnam_north',
+  'vietnam_central',
+  'vietnam_south',
+  'rest_of_box',
+  'inland_only',
+  'coastal_island_only',
+  'vietnam_inland_only',
+] as const;
+
+export type StationEvalDomain = (typeof STATION_EVAL_DOMAINS)[number];
+
+export interface StationBasicMetrics {
+  n: number;
+  rmse: number | null;
+  mae: number | null;
+  bias: number | null;
+  corr: number | null;
+}
+
+export interface StationBootstrapDiff {
+  nDays: number;
+  nSamples: number;
+  rmseModel: number | null;
+  rmseRef: number | null;
+  diff: number | null;
+  ciLow: number | null;
+  ciHigh: number | null;
+  significant: boolean;
+  significantlyBetter: boolean;
+}
+
+export interface StationDecisionOutcome {
+  passed: boolean;
+  boxSignificantlyBetter: boolean;
+  vietnamSignificantlyBetter: boolean;
+  boxDiff: number | null;
+  boxCi: [number | null, number | null];
+  vietnamDiff: number | null;
+  vietnamCi: [number | null, number | null];
+}
+
+export interface StationDomainMetrics {
+  nStations: number;
+  nDays: number;
+  nPairedRawGfs?: number;
+  models: Record<string, StationBasicMetrics>;
+}
+
+export interface StationDomainBootstraps {
+  vsRawGfs?: Record<string, StationBootstrapDiff>;
+  vsStationCalGfs?: Record<string, StationBootstrapDiff>;
+  vsStationClim?: Record<string, StationBootstrapDiff>;
+}
+
+export interface StationPointSummary {
+  id: string;
+  name: string;
+  country: string;
+  countryCode: string;
+  wmoId: string;
+  icaoId: string;
+  region: string;
+  isVietnam: boolean;
+  lat: number;
+  lon: number;
+  elevationM: number;
+  modelElevM: number;
+  landFraction: number;
+  isCoastalOrIsland: boolean;
+  n: number;
+  rmseRawGfs: number | null;
+  rmseGfsMl: number | null;
+  rmseDelta: number | null;
+  rmseStationCal: number | null;
+  rmseIfs: number | null;
+  rmseAifs: number | null;
+  rmseEra5Ref: number | null;
+  biasRawGfs: number | null;
+  biasGfsMl: number | null;
+  corrRawGfs: number | null;
+  corrGfsMl: number | null;
+}
+
+export interface StationScatterSeries {
+  obs: Array<number | null>;
+  raw_gfs?: Array<number | null>;
+  gfs_ml?: Array<number | null>;
+  station_cal_gfs?: Array<number | null>;
+  ifs?: Array<number | null>;
+  aifs?: Array<number | null>;
+  era5_ref?: Array<number | null>;
+}
+
+export interface StationVariableSuite {
+  overallByDomain: Record<string, StationDomainMetrics>;
+  bootstrapByDomain: Record<string, StationDomainBootstraps>;
+  byLead?: Record<string, Record<string, Record<string, StationBasicMetrics>>>;
+  bySeason?: Record<string, Record<string, Record<string, StationBasicMetrics>>>;
+  extremesTop5?: Record<
+    string,
+    {
+      threshold: number | null;
+      nSamples?: number;
+      models: Record<string, StationBasicMetrics>;
+      bootstrapVsRawGfs: Record<string, StationBootstrapDiff>;
+    }
+  >;
+  decisionRule: {
+    closerThanRawGfs: StationDecisionOutcome;
+    closerThanStationCalGfs: StationDecisionOutcome;
+    closerThanStationClim: StationDecisionOutcome;
+  };
+  perStation?: StationPointSummary[];
+  scatterByStation?: Record<string, StationScatterSeries>;
+}
+
+export interface StationOperationalBucketDomain {
+  models: Record<string, StationBasicMetrics>;
+  bootstrapGfsMlVsGfs: StationBootstrapDiff | null;
+  gfsMlWorseThanRawGfs?: boolean;
+  gfsMlSignificantlyWorse?: boolean;
+}
+
+export interface StationOperationalVarReport {
+  matchedRuns: number;
+  cycles: string[];
+  validHoursUtc: number[];
+  validPeriod: [string | null, string | null];
+  buckets: Record<string, { box: StationOperationalBucketDomain; vietnam: StationOperationalBucketDomain }>;
+}
+
+export interface StationOperationalCheck {
+  available: boolean;
+  reason?: string;
+  archiveRunsTotal?: number;
+  archiveRange?: [string, string];
+  t2m?: StationOperationalVarReport;
+  wind?: StationOperationalVarReport;
+  fixApplied?: boolean;
+  validatedCoveragePolicy?: string;
+  beforeFix?: {
+    t2m?: StationOperationalVarReport;
+    wind?: StationOperationalVarReport;
+  };
+}
+
+export interface StationTrainedExperimentSubset {
+  nStations: number;
+  metrics?: Record<string, StationBasicMetrics>;
+  bootstrapStationLgbmVsRawGfs?: StationBootstrapDiff;
+  bootstrapStationLgbmVsCnn?: StationBootstrapDiff;
+  bootstrapStationLgbmVsStationCal?: StationBootstrapDiff;
+}
+
+export interface StationTrainedExperimentReport {
+  integratedIntoLivePipeline: boolean;
+  note: string;
+  features: string[];
+  elapsedSec: number;
+  variables: Record<
+    't2m' | 'wind',
+    {
+      bestIteration: number;
+      trainSamples: number;
+      valSamples: number;
+      seenStationCount: number;
+      unseenHoldoutStationCount: number;
+      unseenHoldoutVietnamCount: number;
+      subsets: Record<string, StationTrainedExperimentSubset>;
+      decisionRuleAllTest: {
+        closerThanRawGfs: StationDecisionOutcome;
+        closerThanCnn: StationDecisionOutcome;
+        closerThanStationCalGfs: StationDecisionOutcome;
+      };
+    }
+  >;
+}
+
+export interface StationEvaluationResponse {
+  generatedAt: string;
+  evalElapsedSec: number;
+  source: {
+    dataset: string;
+    bucket: string;
+    format: string;
+    years: number[];
+    box: string;
+  };
+  attribution: string;
+  preRegisteredDecisionRule: string;
+  localTimeLimitationNote: string;
+  representativenessNote: string;
+  elevationLapseRateKPerKm: number;
+  bootstrapReplicates: number;
+  testPeriod: {
+    startDate: string;
+    endDate: string;
+    nDays: number;
+    initCycleUtc: string;
+    leadHours: number[];
+    validHoursUtc: number[];
+    vietnamLocalHours: string[];
+  };
+  trainBaselinePeriod: {
+    startDate: string;
+    endDate: string;
+    nTrainInitDates: number;
+    note: string;
+  };
+  stationCounts: {
+    candidatesChecked: number;
+    includedT2mBox: number;
+    includedT2mVietnam: number;
+    includedWindBox: number;
+    includedWindVietnam: number;
+    byCountryT2m: Record<string, number>;
+    byCountryWind: Record<string, number>;
+    vietnamRegionsT2m: Record<string, number>;
+    vietnamRegionsWind: Record<string, number>;
+  };
+  inclusionRule: {
+    minTestValidFrac: number;
+    minTrainValidFrac: number;
+    matchWindowMinutes: number;
+    tempPlausibilityC: [number, number];
+    windPlausibilityMs: [number, number];
+    rejectedQualityCodes: string[];
+  };
+  vietnamSampleNote: string;
+  variables: {
+    t2m: StationVariableSuite;
+    t2m_raw: StationVariableSuite;
+    wind: StationVariableSuite;
+  };
+  operationalArchiveCheck: StationOperationalCheck;
+  stationTrainedExperiment?: StationTrainedExperimentReport;
+}
