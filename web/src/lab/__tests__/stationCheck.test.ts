@@ -370,7 +370,7 @@ describe('Station Check View (Milestone 6)', () => {
       expect(html).toContain('data-station-id="VMM00048820"');
       expect(html).toContain('tabindex="0"');
       expect(html).toContain('role="button"');
-      expect(html).toContain('07:00 and 19:00');
+      expect(html).toContain(locale === 'en' ? '07:00 and 19:00' : '07:00 và 19:00');
       expect(html).toContain('NOIBAI INTL');
       expect(html).toContain(STATION_I18N[locale].validatedOnlyBadge);
       expect(html.toLowerCase()).not.toContain('<a ');

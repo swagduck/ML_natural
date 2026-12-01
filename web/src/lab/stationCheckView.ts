@@ -7,6 +7,7 @@ import type {
   StationScatterSeries,
 } from '@disaster-globe/shared';
 import { escapeHtml } from '../globeConfig';
+import { APP_I18N } from '../i18n';
 import { STATION_I18N, type NearLocale } from '../near/i18n';
 
 export type StationScatterModelKey =
@@ -299,10 +300,12 @@ function renderLeadChartSvg(
     )
     .join('');
 
+  const s = APP_I18N[locale];
+  const domainTag = leadDomain === 'vietnam' ? s.stDomainShortVn : s.stDomainShortBox;
   return `
     <div class="lab-chart-card">
       <div class="lab-chart-header">
-        <span class="lab-chart-title">${escapeHtml(t.leadChartTitle)} (${leadDomain === 'vietnam' ? 'Vietnam' : 'Box'})</span>
+        <span class="lab-chart-title">${escapeHtml(t.leadChartTitle)} (${escapeHtml(domainTag)})</span>
         <span class="lab-chart-unit">${escapeHtml(unit)}</span>
       </div>
       <div class="st-mini-legend">${legend}</div>
@@ -482,9 +485,10 @@ function renderScatterSvg(
     )
     .join('');
 
-  const coastalTag = station.isCoastalOrIsland ? 'Coastal/Island' : 'Inland';
-  const stationMeta = `${station.name} (${station.country}${station.icaoId ? ` · ${station.icaoId}` : ''}) · ${station.lat.toFixed(2)}°N, ${station.lon.toFixed(2)}°E · Elev ${Math.round(station.elevationM)} m (grid ${Math.round(station.modelElevM)} m) · ${coastalTag}`;
-  const stationStats = `n=${station.n} · Raw GFS ${fmtVal(station.rmseRawGfs, 2)} · GFS-ML ${fmtVal(station.rmseGfsMl, 2)} (${fmtVal(station.rmseDelta, 2, true)}) · Sta-Cal ${fmtVal(station.rmseStationCal, 2)} · IFS ${fmtVal(station.rmseIfs, 2)} · AIFS ${fmtVal(station.rmseAifs, 2)} ${unit}`;
+  const s = APP_I18N[locale];
+  const coastalTag = station.isCoastalOrIsland ? s.stCoastalTag : s.stInlandTag;
+  const stationMeta = `${station.name} (${station.country}${station.icaoId ? ` · ${station.icaoId}` : ''}) · ${station.lat.toFixed(2)}°N, ${station.lon.toFixed(2)}°E · ${s.stElevMeta(Math.round(station.elevationM), Math.round(station.modelElevM))} · ${coastalTag}`;
+  const stationStats = `n=${station.n} · ${t.modelLabels.raw_gfs} ${fmtVal(station.rmseRawGfs, 2)} · GFS-ML ${fmtVal(station.rmseGfsMl, 2)} (${fmtVal(station.rmseDelta, 2, true)}) · Sta-Cal ${fmtVal(station.rmseStationCal, 2)} · IFS ${fmtVal(station.rmseIfs, 2)} · AIFS ${fmtVal(station.rmseAifs, 2)} ${unit}`;
 
   return `
     <div class="lab-chart-card">
@@ -492,7 +496,7 @@ function renderScatterSvg(
         <span class="lab-chart-title">${escapeHtml(t.scatterTitle)}</span>
         <label class="st-inline-select">
           <span>${escapeHtml(t.scatterModelLabel)}</span>
-          <select id="st-scatter-model-select" class="lab-select" aria-label="Scatter plot model">
+          <select id="st-scatter-model-select" class="lab-select" aria-label="${escapeHtml(t.scatterModelLabel)}">
             ${modelOptions}
           </select>
         </label>
@@ -503,7 +507,7 @@ function renderScatterSvg(
       </div>
       ${
         pairs.length === 0
-          ? `<div class="lab-empty-chart">No paired scatter points available for ${escapeHtml(t.modelLabels[modelKey] ?? modelKey)} at this station.</div>`
+          ? `<div class="lab-empty-chart">${escapeHtml(s.stScatterEmpty(t.modelLabels[modelKey] ?? modelKey))}</div>`
           : `
             <svg class="lab-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(station.name)} forecast vs observed scatter">
               ${grid.join('')}
@@ -525,6 +529,7 @@ export function renderStationCheckSection(
   state: StationCheckViewState,
 ): string {
   const t = STATION_I18N[locale];
+  const s = APP_I18N[locale];
   if (!report) {
     return `
       <section class="station-check-section" id="station-check-section" aria-label="${escapeHtml(t.sectionTitle)}">
@@ -572,8 +577,8 @@ export function renderStationCheckSection(
           <td>${fmtVal(st.mae, 3)}</td>
           <td>${fmtVal(st.bias, 3, true)}</td>
           <td>${fmtVal(st.corr, 3)}</td>
-          <td>${m === 'raw_gfs' ? '<span class="tr-muted">ref</span>' : fmtStationCi(vsRaw[m])}</td>
-          <td>${m === 'station_cal_gfs' ? '<span class="tr-muted">ref</span>' : fmtStationCi(vsCal[m])}</td>
+          <td>${m === 'raw_gfs' ? `<span class="tr-muted">${escapeHtml(s.trRefCell)}</span>` : fmtStationCi(vsRaw[m])}</td>
+          <td>${m === 'station_cal_gfs' ? `<span class="tr-muted">${escapeHtml(s.trRefCell)}</span>` : fmtStationCi(vsCal[m])}</td>
         </tr>
       `;
     })
@@ -594,18 +599,20 @@ export function renderStationCheckSection(
   const op = report.operationalArchiveCheck;
   const opVarKey = state.variable === 'wind' ? 'wind' : 't2m';
   const opDomainKey: 'vietnam' | 'box' = state.domain.startsWith('vietnam') ? 'vietnam' : 'box';
+  const opDomLabel = opDomainKey === 'vietnam' ? s.stDomainShortVn : s.stDomainShortBox;
   const opVar = op?.available ? op[opVarKey] : undefined;
   const opBeforeVar = op?.beforeFix?.[opVarKey];
   const opHtml = opVar
     ? (() => {
-        const bucketLabels: Array<[string, string]> = [
-          ['trained_exact_00z', 'Trained 00Z leads (00Z/12Z valid)'],
-          ['unseen_cycle_or_lead_00z12z', 'Unseen 12Z cycle / 36h lead (00Z/12Z valid)'],
-          ['unseen_valid_06z', 'Unseen 06Z valid (13:00 ICT afternoon)'],
-          ['unseen_valid_18z', 'Unseen 18Z valid (01:00 ICT overnight)'],
-        ];
-        const opRows = bucketLabels
-          .map(([bk, lbl]) => {
+        const bucketKeys = [
+          'trained_exact_00z',
+          'unseen_cycle_or_lead_00z12z',
+          'unseen_valid_06z',
+          'unseen_valid_18z',
+        ] as const;
+        const opRows = bucketKeys
+          .map((bk) => {
+            const lbl = s.stOpBuckets[bk] ?? bk;
             const cur = opVar.buckets?.[bk]?.[opDomainKey];
             const bef = opBeforeVar?.buckets?.[bk]?.[opDomainKey];
             if (!cur || !cur.bootstrapGfsMlVsGfs || cur.bootstrapGfsMlVsGfs.nSamples === 0) return '';
@@ -630,18 +637,18 @@ export function renderStationCheckSection(
           <div class="tr-drift-box">
             <div class="tr-drift-title">${escapeHtml(t.operationalHeading)} ${validatedBadge}</div>
             <p class="lab-caveat" style="margin-bottom:6px">
-              ${opVar.matchedRuns} archived runs (${escapeHtml(opVar.cycles.join(', '))}; valid ${escapeHtml(opVar.validPeriod[0] ?? '—')} → ${escapeHtml(opVar.validPeriod[1] ?? '—')})
-              ${op.validatedCoveragePolicy ? ` · ${escapeHtml(op.validatedCoveragePolicy)}` : ''}
+              ${escapeHtml(s.stOpRunsLine(opVar.matchedRuns, opVar.cycles.join(', '), opVar.validPeriod[0] ?? '—', opVar.validPeriod[1] ?? '—'))}
+              ${op.fixApplied ? ` · ${escapeHtml(s.stOpPolicyNote)}` : ''}
             </p>
             <div class="tr-table-wrap">
               <table class="tr-table tr-table-compact" aria-label="${escapeHtml(t.operationalHeading)}">
                 <thead>
                   <tr>
-                    <th>Bucket (${opDomainKey === 'vietnam' ? 'Vietnam' : 'Box'})</th>
+                    <th>${escapeHtml(s.stOpBucketCol(opDomLabel))}</th>
                     <th>GFS</th>
-                    ${opBeforeVar ? '<th>GFS-ML Before</th>' : ''}
-                    <th>${opBeforeVar ? 'GFS-ML After' : 'GFS-ML'}</th>
-                    <th>Δ vs GFS (95% CI)</th>
+                    ${opBeforeVar ? `<th>${escapeHtml(s.stOpBeforeCol)}</th>` : ''}
+                    <th>${escapeHtml(opBeforeVar ? s.stOpAfterCol : 'GFS-ML')}</th>
+                    <th>${escapeHtml(s.stOpDeltaCol)}</th>
                   </tr>
                 </thead>
                 <tbody>${opRows}</tbody>
@@ -657,12 +664,14 @@ export function renderStationCheckSection(
   const expVar = exp?.variables?.[opVarKey];
   const expHtml = expVar
     ? (() => {
-        const subRows = [
-          ['seen_stations_box', 'Seen stations (Box, 80%)'],
-          ['unseen_holdout_box', 'Unseen holdout stations (Box, 20%)'],
-          ['unseen_holdout_vietnam', 'Unseen holdout stations (Vietnam)'],
-        ]
-          .map(([sk, lbl]) => {
+        const subKeys = [
+          'seen_stations_box',
+          'unseen_holdout_box',
+          'unseen_holdout_vietnam',
+        ] as const;
+        const subRows = subKeys
+          .map((sk) => {
+            const lbl = s.stExpSplits[sk] ?? sk;
             const sub = expVar.subsets?.[sk];
             if (!sub || !sub.metrics || sub.nStations === 0) return '';
             return `
@@ -681,13 +690,13 @@ export function renderStationCheckSection(
         return `
           <div class="tr-drift-box">
             <div class="tr-drift-title">${escapeHtml(t.experimentHeading)}</div>
-            <p class="lab-caveat" style="margin-bottom:6px">${escapeHtml(exp.note)}</p>
+            <p class="lab-caveat" style="margin-bottom:6px">${escapeHtml(s.stExpNote)}</p>
             <div class="tr-table-wrap">
               <table class="tr-table tr-table-compact" aria-label="${escapeHtml(t.experimentHeading)}">
                 <thead>
                   <tr>
-                    <th>Split</th>
-                    <th>Raw GFS</th>
+                    <th>${escapeHtml(s.stExpSplitCol)}</th>
+                    <th>${escapeHtml(t.modelLabels.raw_gfs)}</th>
                     <th>Sta-Cal</th>
                     <th>GFS-ML CNN</th>
                     <th>Sta-LGBM</th>
@@ -718,27 +727,27 @@ export function renderStationCheckSection(
 
       <div class="lab-meta-grid">
         <div class="lab-meta-card">
-          <span class="lab-meta-k">Stations (Domain / Total)</span>
-          <span class="lab-meta-v">${domMetrics?.nStations ?? 0} shown · T2m ${report.stationCounts.includedT2mBox} (VN ${report.stationCounts.includedT2mVietnam}) · Wind ${report.stationCounts.includedWindBox} (VN ${report.stationCounts.includedWindVietnam})</span>
+          <span class="lab-meta-k">${escapeHtml(s.stStationsCardLabel)}</span>
+          <span class="lab-meta-v">${escapeHtml(s.stStationsCardVal(domMetrics?.nStations ?? 0, report.stationCounts.includedT2mBox, report.stationCounts.includedT2mVietnam, report.stationCounts.includedWindBox, report.stationCounts.includedWindVietnam))}</span>
         </div>
         <div class="lab-meta-card">
-          <span class="lab-meta-k">Test Period &amp; Sample</span>
-          <span class="lab-meta-v">${escapeHtml(report.testPeriod.startDate)} → ${escapeHtml(report.testPeriod.endDate)} (${domMetrics?.nDays ?? report.testPeriod.nDays}d · ${(domMetrics?.nPairedRawGfs ?? 0).toLocaleString()} pairs)</span>
+          <span class="lab-meta-k">${escapeHtml(s.stTestCardLabel)}</span>
+          <span class="lab-meta-v">${escapeHtml(s.stTestCardVal(report.testPeriod.startDate, report.testPeriod.endDate, domMetrics?.nDays ?? report.testPeriod.nDays, domMetrics?.nPairedRawGfs ?? 0))}</span>
         </div>
       </div>
 
       <div class="lab-controls-row">
         <label class="lab-control-field">
-          <span>Variable</span>
-          <select id="st-var-select" class="lab-select" aria-label="Station verification variable">
+          <span>${escapeHtml(s.labVariable)}</span>
+          <select id="st-var-select" class="lab-select" aria-label="${escapeHtml(s.labVariable)}">
             <option value="t2m" ${state.variable === 't2m' ? 'selected' : ''}>${escapeHtml(t.varTempAdj)}</option>
             <option value="t2m_raw" ${state.variable === 't2m_raw' ? 'selected' : ''}>${escapeHtml(t.varTempRaw)}</option>
             <option value="wind" ${state.variable === 'wind' ? 'selected' : ''}>${escapeHtml(t.varWind)}</option>
           </select>
         </label>
         <label class="lab-control-field">
-          <span>Domain</span>
-          <select id="st-domain-select" class="lab-select" aria-label="Station verification domain">
+          <span>${escapeHtml(s.labDomain)}</span>
+          <select id="st-domain-select" class="lab-select" aria-label="${escapeHtml(s.labDomain)}">
             ${MAP_DOMAIN_OPTIONS.map(
               (dk) =>
                 `<option value="${dk}" ${state.domain === dk ? 'selected' : ''}>${escapeHtml(t.domains[dk])}</option>`,
@@ -748,7 +757,7 @@ export function renderStationCheckSection(
       </div>
 
       <div class="tr-table-wrap">
-        <table class="tr-table" aria-label="Forecast closeness to weather-station observations">
+        <table class="tr-table" aria-label="${escapeHtml(t.sectionSubtitle)}">
           <thead>
             <tr>
               <th>${escapeHtml(t.colModel)}</th>
@@ -777,11 +786,11 @@ export function renderStationCheckSection(
       <div class="tr-drift-box st-notes-box" role="note">
         <div class="tr-drift-title">${escapeHtml(t.notesHeading)}</div>
         <ul class="tr-drift-list">
-          <li><strong>Local time coverage:</strong> ${escapeHtml(report.localTimeLimitationNote)}</li>
-          <li><strong>Representativeness &amp; elevation:</strong> ${escapeHtml(report.representativenessNote)}</li>
-          <li><strong>Vietnam sample coverage:</strong> ${escapeHtml(report.vietnamSampleNote)}</li>
-          <li><strong>ERA5 role:</strong> ${escapeHtml(t.era5RefNote)}</li>
-          <li><strong>Source:</strong> ${escapeHtml(report.attribution)}</li>
+          <li><strong>${escapeHtml(s.stNoteLocalTimeLabel)}</strong> ${escapeHtml(s.stNoteLocalTimeBody)}</li>
+          <li><strong>${escapeHtml(s.stNoteRepLabel)}</strong> ${escapeHtml(s.stNoteRepBody)}</li>
+          <li><strong>${escapeHtml(s.stNoteVnSampleLabel)}</strong> ${escapeHtml(s.stNoteVnSampleBody(report.stationCounts.includedT2mVietnam, report.stationCounts.includedWindVietnam))}</li>
+          <li><strong>${escapeHtml(s.stNoteEra5Label)}</strong> ${escapeHtml(t.era5RefNote)}</li>
+          <li><strong>${escapeHtml(s.stNoteSourceLabel)}</strong> ${escapeHtml(s.stNoteSourceBody)}</li>
         </ul>
       </div>
     </section>

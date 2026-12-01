@@ -5,6 +5,7 @@ import {
   type SerializedEvent,
   type WeatherModelId,
 } from '@disaster-globe/shared';
+import { APP_I18N, type AppLocale } from './i18n';
 import { getDisasterIconSvg, getDisasterTypeMeta } from './icons';
 import {
   escapeHtml,
@@ -31,16 +32,17 @@ function formatPopulation(pop: number): string {
   return pop.toLocaleString();
 }
 
-function buildMetricsForEvent(event: SerializedEvent): MetricCard[] {
+function buildMetricsForEvent(event: SerializedEvent, locale: AppLocale): MetricCard[] {
+  const s = APP_I18N[locale];
   const metrics: MetricCard[] = [];
   const p = event.props ?? {};
 
   if (event.type === 'earthquake') {
     if (typeof event.magnitude === 'number') {
-      metrics.push({ label: 'Magnitude', value: `M ${event.magnitude.toFixed(1)}` });
+      metrics.push({ label: s.metricMagnitude, value: `M ${event.magnitude.toFixed(1)}` });
     }
     if (typeof p.depthKm === 'number') {
-      metrics.push({ label: 'Depth', value: `${p.depthKm.toFixed(1)} km` });
+      metrics.push({ label: s.metricDepth, value: `${p.depthKm.toFixed(1)} km` });
     }
   }
 
@@ -48,26 +50,26 @@ function buildMetricsForEvent(event: SerializedEvent): MetricCard[] {
     if (typeof p.windKnots === 'number') {
       const kmh = Math.round(p.windKnots * 1.852);
       metrics.push({
-        label: 'Max Wind',
+        label: s.metricMaxWind,
         value: `${Math.round(p.windKnots)} kt`,
         subtext: `${kmh} km/h`,
       });
     }
     if (p.category) {
-      metrics.push({ label: 'Category', value: p.category });
+      metrics.push({ label: s.metricCategory, value: p.category });
     }
     if (typeof p.pressureHpa === 'number') {
-      metrics.push({ label: 'Central Pressure', value: `${p.pressureHpa} hPa` });
+      metrics.push({ label: s.metricCentralPressure, value: `${p.pressureHpa} hPa` });
     }
   }
 
   if (typeof p.areaKm2 === 'number') {
     const label =
       event.type === 'wildfire'
-        ? 'Burned / Active Area'
+        ? s.metricBurnedArea
         : event.type === 'sea_lake_ice'
-          ? 'Ice Area'
-          : 'Affected Area';
+          ? s.metricIceArea
+          : s.metricAffectedArea;
     const formatted =
       p.areaKm2 >= 100
         ? `${Math.round(p.areaKm2).toLocaleString()} km²`
@@ -77,30 +79,30 @@ function buildMetricsForEvent(event: SerializedEvent): MetricCard[] {
 
   if (p.alertLevel) {
     metrics.push({
-      label: 'Alert Level',
+      label: s.metricAlertLevel,
       value: p.alertLevel.charAt(0).toUpperCase() + p.alertLevel.slice(1),
     });
   }
 
   if (typeof p.populationExposed === 'number') {
     metrics.push({
-      label: 'Population Exposed',
+      label: s.metricPopExposed,
       value: formatPopulation(p.populationExposed),
-      subtext: `${p.populationExposed.toLocaleString()} est.`,
+      subtext: s.metricPopEst(p.populationExposed.toLocaleString()),
     });
   }
 
   if (p.status) {
     metrics.push({
-      label: 'Status',
+      label: s.metricStatus,
       value: p.status.charAt(0).toUpperCase() + p.status.slice(1),
     });
   }
 
   if (metrics.length === 0) {
     const sev = getSeverityDisplay(event.severity);
-    metrics.push({ label: 'Severity', value: `${sev.label} (${sev.level}/3)` });
-    metrics.push({ label: 'Reporting Agency', value: formatSourceName(event.source) });
+    metrics.push({ label: s.metricSeverity, value: `${s.severityLabel[event.severity]} (${sev.level}/3)` });
+    metrics.push({ label: s.metricReportingAgency, value: formatSourceName(event.source) });
   }
 
   return metrics;
@@ -139,10 +141,11 @@ function formatCompactLatLon(lat: number, lon: number): string {
   return `${latStr}, ${lonStr}`;
 }
 
-function renderModelTracksTableHtml(event: SerializedEvent): string {
+function renderModelTracksTableHtml(event: SerializedEvent, locale: AppLocale): string {
   if (event.type !== 'cyclone') return '';
   const tracks = event.props?.modelTracks;
   if (!tracks || tracks.length === 0) return '';
+  const s = APP_I18N[locale];
 
   const activeModels: WeatherModelId[] = tracks.map((t) => t.model);
   const byModelLead = new Map<string, CycloneModelTrackPoint>();
@@ -170,7 +173,7 @@ function renderModelTracksTableHtml(event: SerializedEvent): string {
     .map((t) => {
       const desc = WEATHER_MODEL_CATALOG[t.model];
       const lostText =
-        typeof t.lostAtLeadH === 'number' ? ` · lost +${t.lostAtLeadH}h` : '';
+        typeof t.lostAtLeadH === 'number' ? s.modelTracksLostAt(t.lostAtLeadH) : '';
       return `
         <span class="model-track-pill">
           <span class="model-dot" style="background: ${desc?.color ?? '#38bdf8'}"></span>
@@ -218,13 +221,13 @@ function renderModelTracksTableHtml(event: SerializedEvent): string {
     .join('');
 
   const truthCaption = anyError
-    ? `<span class="timeline-summary">Errors vs ${truthLevel === 'final' ? 'IBTrACS (final)' : 'GDACS (provisional)'}</span>`
-    : `<span class="timeline-summary">0.25° MSLP vortex tracker</span>`;
+    ? `<span class="timeline-summary">${escapeHtml(s.modelTracksErrorsVs(truthLevel === 'final'))}</span>`
+    : `<span class="timeline-summary">${escapeHtml(s.modelTracksVortexNote)}</span>`;
 
   return `
-    <section class="detail-section" aria-label="Multi-Model Cyclone Forecast Tracks">
+    <section class="detail-section" aria-label="${escapeHtml(s.modelTracksTitle)}">
       <div class="detail-section-header">
-        <h3 class="detail-section-title">Model Forecast Tracks</h3>
+        <h3 class="detail-section-title">${escapeHtml(s.modelTracksTitle)}</h3>
         ${truthCaption}
       </div>
       <div class="model-track-legend">${legendHtml}</div>
@@ -232,7 +235,7 @@ function renderModelTracksTableHtml(event: SerializedEvent): string {
         <table class="model-track-table">
           <thead>
             <tr>
-              <th>Lead</th>
+              <th>${escapeHtml(s.modelTracksLead)}</th>
               ${headerCols}
             </tr>
           </thead>
@@ -245,17 +248,18 @@ function renderModelTracksTableHtml(event: SerializedEvent): string {
   `;
 }
 
-function renderCycloneTimelineHtml(event: SerializedEvent): string {
+function renderCycloneTimelineHtml(event: SerializedEvent, locale: AppLocale): string {
   if (event.type !== 'cyclone') {
     return '';
   }
+  const s = APP_I18N[locale];
 
   const allPoints = buildCycloneTimelinePoints(event);
   if (allPoints.length === 0) {
     return `
-      <section class="detail-section" aria-label="Cyclone Track Timeline">
-        <h3 class="detail-section-title">Track Timeline</h3>
-        <p class="detail-muted">No past or forecast track positions provided for this cyclone yet.</p>
+      <section class="detail-section" aria-label="${escapeHtml(s.timelineTitle)}">
+        <h3 class="detail-section-title">${escapeHtml(s.timelineTitle)}</h3>
+        <p class="detail-muted">${escapeHtml(s.timelineNoPositions)}</p>
       </section>
     `;
   }
@@ -282,8 +286,8 @@ function renderCycloneTimelineHtml(event: SerializedEvent): string {
         : pt.time
           ? formatAbsoluteTime(pt.time)
           : pt.forecast
-            ? 'Forecast'
-            : 'Observed';
+            ? s.timelineLabelForecast
+            : s.timelineLabelObserved;
       const metaBits: string[] = [];
       if (pt.category) metaBits.push(pt.category);
       if (typeof pt.windKnots === 'number') metaBits.push(`${Math.round(pt.windKnots)} kt`);
@@ -295,7 +299,7 @@ function renderCycloneTimelineHtml(event: SerializedEvent): string {
           <div class="timeline-body">
             <div class="timeline-row">
               <span class="timeline-time">${escapeHtml(timeText)}</span>
-              <span class="timeline-tag">${pt.forecast ? 'Forecast' : 'Past'}</span>
+              <span class="timeline-tag">${escapeHtml(pt.forecast ? s.timelineTagForecast : s.timelineTagPast)}</span>
             </div>
             <div class="timeline-meta">${escapeHtml(metaBits.join(' · '))}</div>
           </div>
@@ -305,10 +309,10 @@ function renderCycloneTimelineHtml(event: SerializedEvent): string {
     .join('');
 
   return `
-    <section class="detail-section" aria-label="Cyclone Track Timeline">
+    <section class="detail-section" aria-label="${escapeHtml(s.timelineTitle)}">
       <div class="detail-section-header">
-        <h3 class="detail-section-title">Past &amp; Official Forecast</h3>
-        <span class="timeline-summary">${pastPoints.length} past · ${forecastPoints.length} forecast</span>
+        <h3 class="detail-section-title">${escapeHtml(s.timelinePastForecastTitle)}</h3>
+        <span class="timeline-summary">${escapeHtml(s.timelineSummaryCounts(pastPoints.length, forecastPoints.length))}</span>
       </div>
       <ol class="cyclone-timeline">${itemsHtml}</ol>
     </section>
@@ -321,21 +325,32 @@ export interface DetailPanelController {
   showDetailError(message: string): void;
   clear(): void;
   hasEvent(): boolean;
+  setLocale(locale: AppLocale): void;
 }
-
-const EMPTY_DETAIL_HTML = `
-  <div class="detail-empty">
-    <p>Select any hazard marker on the globe or in the Events list to inspect full details, metrics, and cyclone forecast tracks.</p>
-  </div>
-`;
 
 export function createDetailPanel(contentEl: HTMLElement): DetailPanelController {
   let currentEvent: SerializedEvent | null = null;
+  let lastLoadingDetails = false;
+  let lastErrorNote: string | undefined;
+  let locale: AppLocale = 'en';
+
+  const renderEmpty = (): void => {
+    contentEl.innerHTML = `
+      <div class="detail-empty">
+        <p>${escapeHtml(APP_I18N[locale].detailEmpty)}</p>
+      </div>
+    `;
+  };
 
   const renderEvent = (event: SerializedEvent, loadingDetails: boolean, errorNote?: string): void => {
+    lastLoadingDetails = loadingDetails;
+    lastErrorNote = errorNote;
+    const s = APP_I18N[locale];
     const typeMeta = getDisasterTypeMeta(event.type);
+    const typeLabel = s.typeSingular[event.type] ?? typeMeta.label;
     const sev = getSeverityDisplay(event.severity);
-    const metrics = buildMetricsForEvent(event);
+    const sevLabel = s.severityLabel[event.severity] ?? sev.label;
+    const metrics = buildMetricsForEvent(event, locale);
 
     const sources = [formatSourceName(event.source)];
     if (event.alsoReportedBy && event.alsoReportedBy.length > 0) {
@@ -347,7 +362,7 @@ export function createDetailPanel(contentEl: HTMLElement): DetailPanelController
       }
     }
 
-    const locationText = event.props?.country?.trim() || 'Open Ocean / Unspecified';
+    const locationText = event.props?.country?.trim() || s.detailOpenOcean;
     const coordsText = formatCoordinates(event.geometry.coordinates);
 
     const showUpdated =
@@ -366,25 +381,25 @@ export function createDetailPanel(contentEl: HTMLElement): DetailPanelController
       .join('');
 
     const descriptionHtml = loadingDetails
-      ? '<p class="detail-loading">Loading full report…</p>'
+      ? `<p class="detail-loading">${escapeHtml(s.detailLoading)}</p>`
       : errorNote
         ? `<p class="detail-muted">${escapeHtml(errorNote)}</p>`
         : event.props?.description
           ? `<p class="detail-description">${escapeHtml(event.props.description)}</p>`
-          : '<p class="detail-muted">No additional narrative provided for this event.</p>';
+          : `<p class="detail-muted">${escapeHtml(s.detailNoNarrative)}</p>`;
 
-    const modelTracksHtml = renderModelTracksTableHtml(event);
-    const timelineHtml = renderCycloneTimelineHtml(event);
+    const modelTracksHtml = renderModelTracksTableHtml(event, locale);
+    const timelineHtml = renderCycloneTimelineHtml(event, locale);
 
     contentEl.innerHTML = `
       <div class="detail-type-row">
         <span class="detail-type-pill" style="color: ${typeMeta.accent}; border-color: ${typeMeta.accent}44; background: ${typeMeta.accent}18">
           ${getDisasterIconSvg(event.type, 16)}
-          <span>${escapeHtml(typeMeta.label)}</span>
+          <span>${escapeHtml(typeLabel)}</span>
         </span>
         <span class="detail-severity-pill" style="color: ${sev.color}; background: ${sev.bgColor}; border-color: ${sev.color}44">
           <span class="sev-dot" style="background: ${sev.color}"></span>
-          ${sev.label} · Sev ${sev.level}
+          ${escapeHtml(s.detailSevTag(sevLabel, sev.level))}
         </span>
       </div>
 
@@ -392,27 +407,27 @@ export function createDetailPanel(contentEl: HTMLElement): DetailPanelController
 
       <div class="detail-meta-list">
         <div class="detail-meta-item">
-          <span class="detail-meta-label">Time</span>
+          <span class="detail-meta-label">${escapeHtml(s.detailTime)}</span>
           <span class="detail-meta-value">
-            <strong>${escapeHtml(formatRelativeTime(event.startTime))}</strong>
-            <span class="detail-meta-sub">${escapeHtml(formatAbsoluteTime(event.startTime))}</span>
+            <strong>${escapeHtml(formatRelativeTime(event.startTime, locale))}</strong>
+            <span class="detail-meta-sub">${escapeHtml(formatAbsoluteTime(event.startTime, locale))}</span>
           </span>
         </div>
         ${
           showUpdated
             ? `
           <div class="detail-meta-item">
-            <span class="detail-meta-label">Updated</span>
+            <span class="detail-meta-label">${escapeHtml(s.detailUpdated)}</span>
             <span class="detail-meta-value">
-              ${escapeHtml(formatRelativeTime(event.updatedTime))}
-              <span class="detail-meta-sub">${escapeHtml(formatAbsoluteTime(event.updatedTime))}</span>
+              ${escapeHtml(formatRelativeTime(event.updatedTime, locale))}
+              <span class="detail-meta-sub">${escapeHtml(formatAbsoluteTime(event.updatedTime, locale))}</span>
             </span>
           </div>
         `
             : ''
         }
         <div class="detail-meta-item">
-          <span class="detail-meta-label">Location</span>
+          <span class="detail-meta-label">${escapeHtml(s.detailLocation)}</span>
           <span class="detail-meta-value">
             <strong>${escapeHtml(locationText)}</strong>
             <span class="detail-meta-sub">${escapeHtml(coordsText)}</span>
@@ -420,13 +435,13 @@ export function createDetailPanel(contentEl: HTMLElement): DetailPanelController
         </div>
       </div>
 
-      <section class="detail-section" aria-label="Event Metrics">
-        <h3 class="detail-section-title">Key Metrics</h3>
+      <section class="detail-section" aria-label="${escapeHtml(s.detailKeyMetrics)}">
+        <h3 class="detail-section-title">${escapeHtml(s.detailKeyMetrics)}</h3>
         <div class="metrics-grid">${metricsHtml}</div>
       </section>
 
-      <section class="detail-section" aria-label="Event Description">
-        <h3 class="detail-section-title">Summary</h3>
+      <section class="detail-section" aria-label="${escapeHtml(s.detailSummary)}">
+        <h3 class="detail-section-title">${escapeHtml(s.detailSummary)}</h3>
         ${descriptionHtml}
       </section>
 
@@ -434,7 +449,7 @@ export function createDetailPanel(contentEl: HTMLElement): DetailPanelController
       ${timelineHtml}
 
       <footer class="detail-credit">
-        <span>Reported by ${escapeHtml(sources.join(', '))}</span>
+        <span>${escapeHtml(s.detailReportedBy(sources.join(', ')))}</span>
         <span class="detail-id">ID: ${escapeHtml(event.sourceId)}</span>
       </footer>
     `;
@@ -464,9 +479,19 @@ export function createDetailPanel(contentEl: HTMLElement): DetailPanelController
 
     clear(): void {
       currentEvent = null;
-      contentEl.innerHTML = EMPTY_DETAIL_HTML;
+      renderEmpty();
     },
 
     hasEvent: () => currentEvent !== null,
+
+    setLocale(next: AppLocale): void {
+      if (locale === next) return;
+      locale = next;
+      if (currentEvent) {
+        renderEvent(currentEvent, lastLoadingDetails, lastErrorNote);
+      } else {
+        renderEmpty();
+      }
+    },
   };
 }

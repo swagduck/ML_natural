@@ -37,7 +37,7 @@
               <svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true">
                 <path fill="currentColor" d="M2 3.5h12v1.5H2zm0 4h12V9H2zm0 4h8V13H2z" />
               </svg>
-              <span class="nav-label">Events</span>
+              <span id="nav-events-label" class="nav-label">Events</span>
             </button>
           </div>
 
@@ -75,7 +75,7 @@
                   d="M8 1.5 1.5 5 8 8.5 14.5 5 8 1.5zm0 8.5L2.6 7.1 1.5 7.7 8 11.2l6.5-3.5-1.1-.6L8 10zm0 2.7L2.6 9.8l-1.1.6L8 13.9l6.5-3.5-1.1-.6L8 12.7z"
                 />
               </svg>
-              <span class="nav-label">Layers</span>
+              <span id="nav-layers-label" class="nav-label">Layers</span>
             </button>
             <button
               id="nav-lab-btn"
@@ -90,8 +90,17 @@
                   d="M2 13V3h1.5v8.5h10.5V13H2zm2.5-3 2.8-3.5 2.4 2 3-4.2 1.2.9-3.9 5.4-2.5-2.1L5.7 11 4.5 10z"
                 />
               </svg>
-              <span class="nav-label nav-label-full">Model Lab</span>
-              <span class="nav-label nav-label-short" aria-hidden="true">Lab</span>
+              <span id="nav-lab-full" class="nav-label nav-label-full">Model Lab</span>
+              <span id="nav-lab-short" class="nav-label nav-label-short" aria-hidden="true">Lab</span>
+            </button>
+            <button
+              id="nav-lang-btn"
+              class="nav-icon-btn nav-lang-btn"
+              type="button"
+              aria-label="Language: English. Click to switch to Vietnamese"
+              title="Switch language (English / Tiếng Việt)"
+            >
+              EN
             </button>
             <button
               id="nav-credits-btn"
@@ -127,7 +136,7 @@
               <svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true">
                 <path fill="currentColor" d="M2 3.5h12v1.5H2zm0 4h12V9H2zm0 4h8V13H2z" />
               </svg>
-              <span class="rail-label">Events</span>
+              <span id="rail-events-label" class="rail-label">Events</span>
               <span id="rail-event-count" class="rail-badge">0</span>
             </button>
           </div>
@@ -136,7 +145,7 @@
           <div class="sheet-chrome" data-sheet-handle="events">
             <div class="sheet-grabber" aria-hidden="true"></div>
             <div class="sheet-chrome-row">
-              <span class="sheet-chrome-title">Events</span>
+              <span id="left-sheet-title" class="sheet-chrome-title">Events</span>
               <div class="sheet-snap-group" role="group" aria-label="Sheet height">
                 <button type="button" class="snap-btn" data-sheet-snap="peek" aria-pressed="false">Peek</button>
                 <button type="button" class="snap-btn is-active" data-sheet-snap="half" aria-pressed="true">Half</button>
@@ -184,7 +193,7 @@
               <div class="sidebar-meta">
                 <span id="last-updated">Syncing…</span>
                 <span class="meta-sep">•</span>
-                <span>Refresh 5m</span>
+                <span id="refresh-interval-label">Refresh 5m</span>
               </div>
               <p id="error-banner" class="error-banner" role="alert" hidden></p>
             </header>
@@ -259,7 +268,7 @@
           <div class="sheet-chrome" data-sheet-handle="right">
             <div class="sheet-grabber" aria-hidden="true"></div>
             <div class="sheet-chrome-row">
-              <span class="sheet-chrome-title">Inspector</span>
+              <span id="right-sheet-title" class="sheet-chrome-title">Inspector</span>
               <div class="sheet-snap-group" role="group" aria-label="Sheet height">
                 <button type="button" class="snap-btn" data-sheet-snap="peek" aria-pressed="false">Peek</button>
                 <button type="button" class="snap-btn is-active" data-sheet-snap="half" aria-pressed="true">Half</button>
@@ -382,7 +391,7 @@
             hidden
           >
             <div class="tabpanel-subhead">
-              <p class="lab-subtitle">
+              <p id="lab-subtitle-text" class="lab-subtitle">
                 NOAA GFS (physics) vs ECMWF IFS (physics) vs ECMWF AIFS (ML) · 1° cosine-latitude weighted verification
               </p>
             </div>
@@ -504,21 +513,21 @@
             </button>
           </div>
           <div class="credits-popover-body">
-            <p><strong>Weather Forecasts &amp; Reanalysis Truth:</strong></p>
+            <p><strong id="credits-grp-weather">Weather Forecasts &amp; Reanalysis Reference:</strong></p>
             <ul>
               <li>NOAA GFS 0.5° / 0.25° (physics-based global forecast model; U.S. Government public domain via AWS Open Data).</li>
               <li>Contains modified data from ECMWF open data (IFS physics-based, AIFS machine-learning), © 2026 European Centre for Medium-Range Weather Forecasts (ECMWF), Source: www.ecmwf.int, published under Creative Commons Attribution 4.0 International (CC BY 4.0). ECMWF does not accept any liability whatsoever for any error or omission in the data, their availability, or for any loss or damage arising from their use.</li>
               <li>Contains modified Copernicus Climate Change Service information 2026 (ERA5 hourly reanalysis accessed via Google Cloud ARCO-ERA5 and Earthmover AWS Open Data). Neither the European Commission nor ECMWF is responsible for any use that may be made of the Copernicus information or data it contains.</li>
               <li>NOAA NCEI Global Historical Climatology Network hourly (GHCNh) surface weather-station observations via AWS Open Data (U.S. Government public domain; WMO Resolution 40 applies to select international station records — only aggregated verification metrics and metadata are served, never raw observations).</li>
             </ul>
-            <p><strong>Global Hazards &amp; Cyclone Best Tracks:</strong></p>
+            <p><strong id="credits-grp-hazards">Global Hazards &amp; Cyclone Best Tracks:</strong></p>
             <ul>
               <li>USGS Earthquake Hazards Program (live GeoJSON feeds; U.S. Geological Survey public domain).</li>
               <li>Global Disaster Alert and Coordination System (GDACS — European Commission JRC and United Nations OCHA; provisional alerts and storm tracks, indicative situational awareness only, no liability accepted).</li>
               <li>NASA EONET v3 (Earth Observatory Natural Event Tracker; NASA open data).</li>
               <li>NOAA NCEI IBTrACS v04r01 (International Best Track Archive for Climate Stewardship — final tropical cyclone best-track archive).</li>
             </ul>
-            <p><strong>Offline City Search &amp; Globe Basemap:</strong></p>
+            <p><strong id="credits-grp-geo">Offline City Search &amp; Globe Basemap:</strong></p>
             <ul>
               <li>Contains modified data from GeoNames cities15000 (www.geonames.org), licensed under Creative Commons Attribution 4.0 International (CC BY 4.0). Filtered to cities with population ≥ 15,000 and trimmed for offline browser search.</li>
               <li>Globe basemap textures via three-globe (MIT) using NASA Visible Earth / Black Marble public-domain composites.</li>

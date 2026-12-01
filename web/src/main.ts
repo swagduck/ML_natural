@@ -59,6 +59,7 @@ import { createTimeSlider, type TimeSliderState } from './weather/timeSlider';
 import { createGlobeSurfacePicker, formatPointProbeHtml } from './weather/pointProbe';
 import { createModelLabPanel } from './lab/modelLabPanel';
 import { createNearMeGlobeLayer } from './layers/nearMeLayer';
+import { APP_I18N, saveLocalePreference, type AppLocale } from './i18n';
 import { NEAR_I18N, type NearLocale } from './near/i18n';
 import type { UserLocation } from './near/locationStore';
 import { LocationWeatherSampler } from './near/locationWeatherSampler';
@@ -260,11 +261,64 @@ const layoutManager = createLayoutManager({
 });
 
 const detailBackNearBtn = document.getElementById('detail-back-near') as HTMLButtonElement | null;
+const navLangBtn = document.getElementById('nav-lang-btn') as HTMLButtonElement | null;
 
 function syncNearBackLabel(locale: NearLocale): void {
   if (detailBackNearBtn) {
     detailBackNearBtn.textContent = NEAR_I18N[locale].backToNearMe;
   }
+}
+
+function syncStaticChromeLocale(locale: AppLocale): void {
+  const s = APP_I18N[locale];
+  document.documentElement.lang = locale;
+
+  if (navLangBtn) {
+    navLangBtn.textContent = s.langToggleShort;
+    navLangBtn.title = s.langToggleTitle;
+    navLangBtn.setAttribute('aria-label', s.langToggleAria);
+  }
+
+  const setText = (id: string, text: string): void => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  };
+
+  setText('nav-events-label', s.navEvents);
+  setText('nav-layers-label', s.navLayers);
+  setText('nav-lab-full', s.navLabFull);
+  setText('nav-lab-short', s.navLabShort);
+  setText('rail-events-label', s.navEvents);
+  setText('left-sheet-title', s.sheetEvents);
+  setText('right-sheet-title', s.sheetInspector);
+  setText('tab-btn-layers', s.tabLayers);
+  setText('tab-btn-details', s.tabDetails);
+  setText('tab-btn-lab', s.tabLab);
+  setText('refresh-interval-label', s.refreshInterval);
+  setText('lab-subtitle-text', s.labSubtitle);
+  setText('credits-popover-title', s.creditsTitle);
+  setText('credits-grp-weather', s.creditsGroupWeather);
+  setText('credits-grp-hazards', s.creditsGroupHazards);
+  setText('credits-grp-geo', s.creditsGroupGeo);
+
+  const snapLabels: Record<string, string> = {
+    peek: s.snapPeek,
+    half: s.snapHalf,
+    full: s.snapFull,
+  };
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('button[data-sheet-snap]')) {
+    const snapKey = btn.dataset.sheetSnap;
+    if (snapKey && snapLabels[snapKey]) {
+      btn.textContent = snapLabels[snapKey];
+    }
+  }
+}
+
+function getDiffVarLabel(variable: DiffVariable, locale: AppLocale): string {
+  const s = APP_I18N[locale];
+  if (variable === 'temp') return s.layerNames.temp;
+  if (variable === 'wind') return s.stripShortLabel.wind;
+  return s.stripShortLabel.pressure;
 }
 
 function refreshNearWeatherNow(recomputeCycloneWeather = false): void {
@@ -387,9 +441,7 @@ const nearMePanel = createNearMePanel({
     recomputeNearMe({ checkForNewAlerts: false, startBgWeather: false, resetBaseline: true });
   },
   onLocaleChange: (nextLocale) => {
-    syncNearBackLabel(nextLocale);
-    modelLab.setLocale(nextLocale);
-    weatherPanel.setLocale(nextLocale);
+    applyGlobalLocale(nextLocale);
     recomputeNearMe({ checkForNewAlerts: false, startBgWeather: false });
   },
   onPickModeChange: (active) => {
@@ -413,9 +465,6 @@ const nearMePanel = createNearMePanel({
     globe.pointOfView({ lat, lng: lon, altitude: 1.55 }, reducedMotion ? 0 : 750);
   },
 });
-syncNearBackLabel(nearMePanel.getLocale());
-modelLab.setLocale(nearMePanel.getLocale());
-weatherPanel.setLocale(nearMePanel.getLocale());
 
 const legendStrip = createLegendStrip(() => {
   layoutManager.notifyBarsChanged();
@@ -656,9 +705,10 @@ function syncWeatherFrameBindings(): void {
       loading: loadingChange,
     });
 
+    const loc = nearMePanel.getLocale();
     const mLabel = WEATHER_MODEL_CATALOG[activeModelId].shortLabel;
-    const varLabel = DIFF_MAX_ABS_BY_VAR[changeVar].label;
-    timeSlider.setHeaderNote(`Change (${mLabel}): ${varLabel} · ${nowLabel} − ${ref.shortLabel}`);
+    const varLabel = getDiffVarLabel(changeVar, loc);
+    timeSlider.setHeaderNote(APP_I18N[loc].timebarChangeNote(mLabel, varLabel, nowLabel, ref.shortLabel));
 
     const nowA = primaryTextures.getCached(frameA, changeVar);
     const nowB = primaryTextures.getCached(frameB, changeVar);
@@ -934,15 +984,17 @@ function handleChangeConfigChange(changeCfg: ChangeOverTimeConfig): void {
     return;
   }
 
+  const loc = nearMePanel.getLocale();
+  const s = APP_I18N[loc];
   const mLabel = WEATHER_MODEL_CATALOG[activeModelId].shortLabel;
-  const varLabel = DIFF_MAX_ABS_BY_VAR[changeCfg.variable].label;
+  const varLabel = getDiffVarLabel(changeCfg.variable, loc);
   const refShort =
     changeCfg.reference === 'start'
-      ? '+00h'
+      ? s.refStartShort
       : changeCfg.reference === 'prev'
-        ? 'prev'
-        : '−24h';
-  timeSlider.setHeaderNote(`Change (${mLabel}): ${varLabel} vs ${refShort}`);
+        ? s.refPrevShort
+        : s.ref24hShort;
+  timeSlider.setHeaderNote(s.timebarChangeVsNote(mLabel, varLabel, refShort));
   weatherOverlay.setDiffMode({
     enabled: true,
     variable: changeCfg.variable,
@@ -993,10 +1045,11 @@ async function handleDiffConfigChange(diffCfg: DiffModeConfig): Promise<void> {
   activeDiffController = new AbortController();
   const signal = activeDiffController.signal;
 
+  const loc = nearMePanel.getLocale();
   const aLabel = WEATHER_MODEL_CATALOG[diffCfg.modelA].shortLabel;
   const bLabel = WEATHER_MODEL_CATALOG[diffCfg.modelB].shortLabel;
-  const varLabel = DIFF_MAX_ABS_BY_VAR[diffCfg.variable].label;
-  timeSlider.setHeaderNote(`Diff: ${aLabel} − ${bLabel} · ${varLabel}`);
+  const varLabel = getDiffVarLabel(diffCfg.variable, loc);
+  timeSlider.setHeaderNote(APP_I18N[loc].timebarDiffNote(aLabel, bLabel, varLabel));
   weatherPanel.setModelSwitching(true);
   timeSlider.setLoading(true);
 
@@ -1054,6 +1107,36 @@ const sidebar = createSidebar({
 });
 
 sidebar.setAutoRotate(userAutoRotateEnabled);
+
+function applyGlobalLocale(nextLocale: AppLocale): void {
+  saveLocalePreference(nextLocale);
+  syncStaticChromeLocale(nextLocale);
+  syncNearBackLabel(nextLocale);
+  sidebar.setLocale(nextLocale);
+  detailPanel.setLocale(nextLocale);
+  weatherPanel.setLocale(nextLocale);
+  legendStrip.setLocale(nextLocale);
+  timeSlider.setLocale(nextLocale);
+  modelLab.setLocale(nextLocale);
+
+  const cfg = weatherPanel.getConfig();
+  if (cfg.diff.enabled) {
+    const aLabel = WEATHER_MODEL_CATALOG[cfg.diff.modelA].shortLabel;
+    const bLabel = WEATHER_MODEL_CATALOG[cfg.diff.modelB].shortLabel;
+    const varLabel = getDiffVarLabel(cfg.diff.variable, nextLocale);
+    timeSlider.setHeaderNote(APP_I18N[nextLocale].timebarDiffNote(aLabel, bLabel, varLabel));
+  } else if (cfg.change.enabled) {
+    syncWeatherFrameBindings();
+  }
+  layoutManager.notifyBarsChanged();
+}
+
+navLangBtn?.addEventListener('click', () => {
+  const next: AppLocale = nearMePanel.getLocale() === 'en' ? 'vi' : 'en';
+  nearMePanel.setLocale(next);
+});
+
+applyGlobalLocale(nearMePanel.getLocale());
 
 const perfOverlay = createPerfOverlay(
   perfEnabled,
@@ -1201,9 +1284,10 @@ function flushTooltip(): void {
   }
 
   if (hoveredEvent) {
-    const sig = `ev:${getEventKey(hoveredEvent)}`;
+    const loc = nearMePanel.getLocale();
+    const sig = `ev:${loc}:${getEventKey(hoveredEvent)}`;
     if (sig !== lastTooltipSignature) {
-      tooltipEl!.innerHTML = formatEventTooltip(hoveredEvent);
+      tooltipEl!.innerHTML = formatEventTooltip(hoveredEvent, loc);
       lastTooltipSignature = sig;
     }
   } else if (activeProbeHtml) {
@@ -1332,21 +1416,25 @@ function samplePointProbeAt(clientX: number, clientY: number): string | null {
           )?.wind
         : undefined;
 
-    return formatPointProbeHtml({
-      lat: _probeLatLng[0],
-      lng: _probeLatLng[1],
-      wind: windSample,
-      change: {
-        variable: changeVar,
-        label: spec.label,
-        nowLabel,
-        refLabel: ref.shortLabel,
-        valueNow: computed.valueNow,
-        valueRef: computed.valueRef,
-        delta: computed.delta,
-        unit: spec.unit,
+    const loc = nearMePanel.getLocale();
+    return formatPointProbeHtml(
+      {
+        lat: _probeLatLng[0],
+        lng: _probeLatLng[1],
+        wind: windSample,
+        change: {
+          variable: changeVar,
+          label: getDiffVarLabel(changeVar, loc),
+          nowLabel,
+          refLabel: ref.shortLabel,
+          valueNow: computed.valueNow,
+          valueRef: computed.valueRef,
+          delta: computed.delta,
+          unit: spec.unit,
+        },
       },
-    });
+      loc,
+    );
   }
 
   if (cfg.diff.enabled) {
@@ -1375,19 +1463,23 @@ function samplePointProbeAt(clientX: number, clientY: number): string | null {
     );
     if (valA === null || valB === null) return null;
     const spec = DIFF_MAX_ABS_BY_VAR[cfg.diff.variable];
-    return formatPointProbeHtml({
-      lat: _probeLatLng[0],
-      lng: _probeLatLng[1],
-      diff: {
-        variable: cfg.diff.variable,
-        modelALabel: WEATHER_MODEL_CATALOG[cfg.diff.modelA].shortLabel,
-        modelBLabel: WEATHER_MODEL_CATALOG[cfg.diff.modelB].shortLabel,
-        valueA: valA,
-        valueB: valB,
-        delta: valA - valB,
-        unit: spec.unit,
+    const loc = nearMePanel.getLocale();
+    return formatPointProbeHtml(
+      {
+        lat: _probeLatLng[0],
+        lng: _probeLatLng[1],
+        diff: {
+          variable: cfg.diff.variable,
+          modelALabel: WEATHER_MODEL_CATALOG[cfg.diff.modelA].shortLabel,
+          modelBLabel: WEATHER_MODEL_CATALOG[cfg.diff.modelB].shortLabel,
+          valueA: valA,
+          valueB: valB,
+          delta: valA - valB,
+          unit: spec.unit,
+        },
       },
-    });
+      loc,
+    );
   }
 
   const activeVars = weatherPanel.getActiveWeatherVariables();
@@ -1406,7 +1498,7 @@ function samplePointProbeAt(clientX: number, clientY: number): string | null {
   if (!probe) {
     return null;
   }
-  return formatPointProbeHtml(probe) || null;
+  return formatPointProbeHtml(probe, nearMePanel.getLocale()) || null;
 }
 
 const handlePointerMove = (ev: PointerEvent): void => {
@@ -1560,7 +1652,7 @@ function selectEvent(event: SerializedEvent): void {
         return;
       }
       console.error('Failed to load event detail:', err);
-      detailPanel.showDetailError('Unable to load extended description for this event.');
+      detailPanel.showDetailError(APP_I18N[nearMePanel.getLocale()].detailErrorExtended);
     });
 }
 
@@ -1639,7 +1731,7 @@ async function refreshData(): Promise<void> {
     if (err instanceof DOMException && err.name === 'AbortError') {
       return;
     }
-    const message = err instanceof Error ? err.message : 'Unable to reach API';
+    const message = err instanceof Error ? err.message : APP_I18N[nearMePanel.getLocale()].apiUnreachable;
     console.error('Failed to refresh global events:', err);
     sidebar.setStatus('error', message);
   }

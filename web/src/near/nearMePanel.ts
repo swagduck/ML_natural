@@ -5,6 +5,7 @@ import {
   type WeatherModelId,
 } from '@disaster-globe/shared';
 import { escapeHtml, formatCoordinates } from '../globeConfig';
+import { APP_I18N, loadInitialLocale, saveLocalePreference } from '../i18n';
 import { getDisasterIconSvg, getDisasterTypeMeta } from '../icons';
 import {
   loadOfflineCities,
@@ -12,7 +13,7 @@ import {
   type CityEntry,
 } from './citySearch';
 import { normalizeLon, validateCoordinates } from './geo';
-import { NEAR_I18N, detectDefaultLocale, type NearLocale } from './i18n';
+import { NEAR_I18N, type NearLocale } from './i18n';
 import {
   clearRememberedLocation,
   loadRememberedLocation,
@@ -231,7 +232,7 @@ export function createNearMePanel(callbacks: NearMePanelCallbacks): NearMePanelC
   const navNearBadge = document.getElementById('nav-near-badge');
   const toastRegionEl = document.getElementById('near-toast-region');
 
-  let locale: NearLocale = detectDefaultLocale();
+  let locale: NearLocale = loadInitialLocale();
   let radiusKm: RadiusPresetKm = DEFAULT_RADIUS_KM;
   let userLocation: UserLocation | null = loadRememberedLocation();
   let rememberOnDevice = userLocation !== null;
@@ -554,7 +555,7 @@ export function createNearMePanel(callbacks: NearMePanelCallbacks): NearMePanelC
           <span class="meta-sep">•</span>
           <span>${escapeHtml(s.formatAge(h.ageMs))}</span>
           <span class="meta-sep">•</span>
-          <span>Sev ${h.severity}/3</span>
+          <span>${escapeHtml(APP_I18N[locale].nearSevShort(h.severity))}</span>
         </div>
         ${cycloneRowsHtml}
       </button>
@@ -739,6 +740,7 @@ export function createNearMePanel(callbacks: NearMePanelCallbacks): NearMePanelC
         </div>
       `;
 
+      const appS = APP_I18N[locale];
       const typeChipsHtml =
         typeCounts.size > 0
           ? `
@@ -749,13 +751,14 @@ export function createNearMePanel(callbacks: NearMePanelCallbacks): NearMePanelC
                 data-near-type="all"
                 aria-pressed="${String(sharedSelectedType === 'all')}"
               >
-                <span>All</span>
+                <span>${escapeHtml(appS.filterAll)}</span>
                 <span class="chip-count">${latestReport.hazards.length}</span>
               </button>
               ${Array.from(typeCounts.entries())
                 .sort((a, b) => b[1] - a[1])
                 .map(([type, count]) => {
                   const meta = getDisasterTypeMeta(type);
+                  const pluralLabel = appS.typePlural[type] ?? meta.pluralLabel;
                   const active = sharedSelectedType === type;
                   return `
                     <button
@@ -765,7 +768,7 @@ export function createNearMePanel(callbacks: NearMePanelCallbacks): NearMePanelC
                       aria-pressed="${String(active)}"
                     >
                       <span class="chip-icon" style="color: ${meta.accent}">${getDisasterIconSvg(type, 13)}</span>
-                      <span>${escapeHtml(meta.pluralLabel)}</span>
+                      <span>${escapeHtml(pluralLabel)}</span>
                       <span class="chip-count">${count}</span>
                     </button>
                   `;
@@ -828,6 +831,7 @@ export function createNearMePanel(callbacks: NearMePanelCallbacks): NearMePanelC
       const nextLang = langBtn.dataset.nearLang as NearLocale | undefined;
       if (nextLang && (nextLang === 'en' || nextLang === 'vi') && nextLang !== locale) {
         locale = nextLang;
+        saveLocalePreference(locale);
         callbacks.onLocaleChange(locale);
         render();
       }
@@ -1125,6 +1129,7 @@ export function createNearMePanel(callbacks: NearMePanelCallbacks): NearMePanelC
     setLocale(next: NearLocale): void {
       if (next === locale) return;
       locale = next;
+      saveLocalePreference(locale);
       callbacks.onLocaleChange(locale);
       render();
     },

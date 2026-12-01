@@ -1,5 +1,6 @@
 import { WEATHER_MODEL_CATALOG, type WeatherVariable } from '@disaster-globe/shared';
 import { escapeHtml } from '../globeConfig';
+import { APP_I18N, type AppLocale } from '../i18n';
 import type { DisplayRange, ScalarContrastVariable } from '../weather/changeAndContrast';
 import { DIFF_MAX_ABS_BY_VAR } from '../weather/weatherOverlayLayer';
 import type { WeatherLayersConfig } from '../weather/weatherPanel';
@@ -66,6 +67,7 @@ export interface LegendStripController {
     dynamic?: LegendStripDynamicState,
   ): void;
   setCollapsed(collapsed: boolean): void;
+  setLocale(locale: AppLocale): void;
 }
 
 function formatStripBounds(
@@ -111,9 +113,11 @@ export function createLegendStrip(onHeightChange?: () => void): LegendStripContr
   let lastDynamic: LegendStripDynamicState | undefined;
   let lastHtml = '';
   let lastVisible = false;
+  let locale: AppLocale = 'en';
 
   function render(): void {
     if (!stripEl || !itemsEl || !toggleBtn) return;
+    const s = APP_I18N[locale];
 
     if (!lastConfig || !lastAvailable) {
       if (lastVisible || !stripEl.hidden) {
@@ -129,12 +133,7 @@ export function createLegendStrip(onHeightChange?: () => void): LegendStripContr
 
     if (lastConfig.change.enabled) {
       const spec = DIFF_MAX_ABS_BY_VAR[lastConfig.change.variable];
-      const shortVar =
-        lastConfig.change.variable === 'temp'
-          ? 'Temp'
-          : lastConfig.change.variable === 'wind'
-            ? 'Wind'
-            : 'MSLP';
+      const shortVar = s.stripShortLabel[lastConfig.change.variable];
       const maxAbs =
         lastConfig.contrastMode === 'auto' && lastDynamic?.diffMaxAbs
           ? lastDynamic.diffMaxAbs
@@ -143,13 +142,13 @@ export function createLegendStrip(onHeightChange?: () => void): LegendStripContr
       const refText = lastDynamic?.changeRefLabel
         ? `vs ${lastDynamic.changeRefLabel}`
         : lastConfig.change.reference === 'start'
-          ? 'vs +00h'
+          ? s.refStartShort
           : lastConfig.change.reference === 'prev'
-            ? 'vs prev'
-            : 'vs −24h';
+            ? s.refPrevShort
+            : s.ref24hShort;
       chips.push(`
         <div class="legend-chip">
-          <span class="legend-chip-label">Δ ${shortVar} (${escapeHtml(refText)})</span>
+          <span class="legend-chip-label">Δ ${escapeHtml(shortVar)} (${escapeHtml(refText)})</span>
           <span class="legend-chip-tick">-${fmt}</span>
           <span class="legend-chip-bar" style="background: ${DIFF_GRADIENT}"></span>
           <span class="legend-chip-tick">+${fmt} ${escapeHtml(spec.unit)}</span>
@@ -159,7 +158,7 @@ export function createLegendStrip(onHeightChange?: () => void): LegendStripContr
         const w = STRIP_SPECS[0];
         chips.push(`
           <div class="legend-chip">
-            <span class="legend-chip-label">${w.label}</span>
+            <span class="legend-chip-label">${escapeHtml(s.stripShortLabel.wind)}</span>
             <span class="legend-chip-tick">${w.minLabel}</span>
             <span class="legend-chip-bar" style="background: ${w.gradient}"></span>
             <span class="legend-chip-tick">${w.maxLabel}</span>
@@ -187,7 +186,7 @@ export function createLegendStrip(onHeightChange?: () => void): LegendStripContr
         const w = STRIP_SPECS[0];
         chips.push(`
           <div class="legend-chip">
-            <span class="legend-chip-label">${w.label}</span>
+            <span class="legend-chip-label">${escapeHtml(s.stripShortLabel.wind)}</span>
             <span class="legend-chip-tick">${w.minLabel}</span>
             <span class="legend-chip-bar" style="background: ${w.gradient}"></span>
             <span class="legend-chip-tick">${w.maxLabel}</span>
@@ -209,7 +208,7 @@ export function createLegendStrip(onHeightChange?: () => void): LegendStripContr
         }
         chips.push(`
           <div class="legend-chip">
-            <span class="legend-chip-label">${spec.label}</span>
+            <span class="legend-chip-label">${escapeHtml(s.stripShortLabel[spec.id])}</span>
             <span class="legend-chip-tick">${escapeHtml(minLabel)}</span>
             <span class="legend-chip-bar" style="background: ${spec.gradient}"></span>
             <span class="legend-chip-tick">${escapeHtml(maxLabel)}</span>
@@ -218,9 +217,9 @@ export function createLegendStrip(onHeightChange?: () => void): LegendStripContr
       }
       if (lastConfig.activeModel === 'gfs_ml' && chips.length > 0) {
         chips.push(`
-          <div class="legend-chip legend-chip-note" title="GFS-ML (SE Asia): only 2m Temperature &amp; 10m Wind are ML-corrected inside 0–30°N, 90–130°E; Clouds, Precip &amp; Pressure are unmodified GFS.">
+          <div class="legend-chip legend-chip-note">
             <span class="legend-chip-label">GFS-ML</span>
-            <span class="legend-chip-tick">SE Asia Temp &amp; Wind only</span>
+            <span class="legend-chip-tick">${escapeHtml(s.gfsMlStripNote)}</span>
           </div>
         `);
       }
@@ -244,7 +243,7 @@ export function createLegendStrip(onHeightChange?: () => void): LegendStripContr
     lastVisible = true;
     stripEl.classList.toggle('is-collapsed', collapsed);
     toggleBtn.setAttribute('aria-expanded', String(!collapsed));
-    toggleBtn.textContent = collapsed ? `Legends (${chips.length}) ▴` : 'Legends ▾';
+    toggleBtn.textContent = collapsed ? s.legendsClosed(chips.length) : s.legendsOpen;
     itemsEl.hidden = collapsed;
     if (htmlChanged) {
       itemsEl.innerHTML = html;
@@ -272,6 +271,13 @@ export function createLegendStrip(onHeightChange?: () => void): LegendStripContr
     setCollapsed(next: boolean): void {
       if (collapsed === next) return;
       collapsed = next;
+      lastHtml = '';
+      render();
+    },
+
+    setLocale(next: AppLocale): void {
+      if (locale === next) return;
+      locale = next;
       lastHtml = '';
       render();
     },

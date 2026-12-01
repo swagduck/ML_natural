@@ -29,6 +29,7 @@ const AUDITED_SURFACE_SELECTORS = [
   '#nav-near-btn',
   '#nav-layers-btn',
   '#nav-lab-btn',
+  '#nav-lang-btn',
   '#nav-credits-btn',
   '#perf-overlay',
   '#left-dock',
@@ -42,7 +43,7 @@ const AUDITED_SURFACE_SELECTORS = [
 ];
 
 const INTERNAL_CHROME_GROUPS = [
-  ['#nav-events-btn', '#perf-overlay', '#nav-near-btn', '#nav-layers-btn', '#nav-lab-btn', '#nav-credits-btn'],
+  ['#nav-events-btn', '#perf-overlay', '#nav-near-btn', '#nav-layers-btn', '#nav-lab-btn', '#nav-lang-btn', '#nav-credits-btn'],
   ['#tab-btn-layers', '#tab-btn-details', '#tab-btn-lab', '#tab-btn-near', '#right-dock-close'],
   ['#time-play', '#time-prev', '#time-range-slider', '#time-next', '#time-speed'],
 ];
@@ -52,6 +53,7 @@ const PHONE_TOUCH_TARGET_SELECTORS = [
   '#nav-near-btn',
   '#nav-layers-btn',
   '#nav-lab-btn',
+  '#nav-lang-btn',
   '#nav-credits-btn',
   '#left-sheet-close',
   '#right-sheet-close',
