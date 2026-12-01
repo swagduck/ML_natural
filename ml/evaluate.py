@@ -11,9 +11,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
-import lightgbm as lgb
 import numpy as np
-import torch
 
 from .baselines import ClimatologicalBiasModel
 from .config import (
@@ -54,7 +52,6 @@ from .features import (
     forecast_valid_time,
     wind_storm_guard_weight,
 )
-from .train_cnn import BiasCorrectionUNet
 
 logger = logging.getLogger("ml.evaluate")
 
@@ -185,13 +182,17 @@ def _weighted_stats(pred: np.ndarray, truth: np.ndarray, weights: np.ndarray, ma
 
 class _LoadedModels:
     def __init__(self, artifacts_dir: Path) -> None:
+        import lightgbm as lgb
+        import torch
+        from .train_cnn import BiasCorrectionUNet
+
         self.clim = ClimatologicalBiasModel.load(artifacts_dir / "clim_bias.npz")
         self.lgb_t2m = lgb.Booster(model_file=str(artifacts_dir / "lgbm_t2m.txt"))
         self.lgb_wind = lgb.Booster(model_file=str(artifacts_dir / "lgbm_wind.txt"))
 
         ckpt_path = artifacts_dir / "cnn_seasia.pt"
         self.cnn_device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.cnn: BiasCorrectionUNet | None = None
+        self.cnn: Any = None
         self.ch_mean: np.ndarray | None = None
         self.ch_std: np.ndarray | None = None
         if ckpt_path.is_file():
@@ -273,6 +274,8 @@ class _LoadedModels:
         }
 
         if self.cnn is not None and self.ch_mean is not None and self.ch_std is not None:
+            import torch
+
             norm_x = (cubes - self.ch_mean[None, :, None, None]) / self.ch_std[None, :, None, None]
             with torch.no_grad():
                 xt = torch.from_numpy(norm_x).to(self.cnn_device)
