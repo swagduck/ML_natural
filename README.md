@@ -1,0 +1,332 @@
+# Disaster Globe — Live 3D Global Hazards & Multi-Model Weather
+
+An interactive, 60 fps WebGL 3D globe that brings together real-time global natural hazards (USGS earthquakes, GDACS alerts & tropical cyclones, NASA EONET natural events), four global weather forecast models (NOAA GFS, ECMWF IFS, ECMWF AIFS, and a Southeast Asia ML bias-corrected `GFS-ML` model), an in-app forecast verification **Model Lab**, and a privacy-first **Near Me** local hazard inspector — all inside a single self-contained page with zero external popups or links.
+
+> **Disclaimer:** Disaster Globe is an **informational and educational project**. It is **not** an official warning system and must **not** be used for life-safety or emergency decision-making. Always follow your national meteorological/disaster authorities and local emergency instructions.
+
+---
+
+## Screenshots
+
+| Global 3D Hazards + Weather (`GFS-ML`, Wind & Temperature) | Difference Mode (`GFS-ML − GFS` at `+24h`) |
+| :---: | :---: |
+| ![3D globe displaying live global earthquake rings, volcanic plumes, wildfire flames, GPGPU wind streamlines, temperature overlay, 4-model Layers dock, and forecast time slider](docs/images/globe-weather-gfs-ml.jpg) | ![Difference Mode comparing GFS-ML minus Raw GFS 2m temperature at +24h with a smooth feathered border over Southeast Asia](docs/images/difference-mode-seasia.jpg) |
+
+| Model Lab — Rolling 14d/30d Drift Monitor & ERA5 Verification | Model Lab — SE Asia ML Training Report (95% CIs) |
+| :---: | :---: |
+| ![Model Lab tab showing the rolling 14-day and 30-day GFS-ML vs Raw GFS drift monitor against ERA5 over Southeast Asia](docs/images/model-lab-verification.jpg) | ![Model Lab SE Asia ML Training Report table comparing Raw GFS, Climatological Bias, LightGBM, U-Net CNN, Guarded GFS-ML, ECMWF IFS, and ECMWF AIFS against ERA5](docs/images/model-lab-training-report.jpg) |
+
+| Near Me — Client-Side Local Hazard Ranking & 5-Day Weather |
+| :---: |
+| ![Events dock on the left, 3D globe with tropical cyclone tracks in the center, and Near Me dock on the right using the offline Hanoi city fixture with privacy banner and 5-day weather sparkline](docs/images/near-me-local-hazards.jpg) |
+
+---
+
+## Features
+
+- **Live Global Disaster Layer (Custom GLSL Shaders):** Ingests and deduplicates events every 5 minutes from **USGS Earthquakes**, **GDACS**, and **NASA EONET v3** with distinct GPU-instanced hazard visuals (expanding seismic rings, spinning cyclone vortices with observed + multi-model forecast tracks, rising volcanic ash plumes, flickering wildfire flames, flood ripples, drought/ice markers) and full detail inspector.
+- **Global Weather Layers & Time Slider:** 0.5° global grids (`0..120h`) with GPGPU ping-pong **Wind Particles**, **2 m Temperature**, **Cloud Cover**, **Precipitation Rate**, and **Mean Sea Level Pressure** overlays, smooth temporal interpolation, zero-network **Point Probe** hover tooltip, **Change Over Time** (`vs +00h / previous frame / 24h earlier`), and **Auto (2–98%) vs Fixed Contrast** scaling.
+- **Multi-Model Forecast Switching & Difference Mode:** Instant switching between **NOAA GFS** (physics), **ECMWF IFS** (physics), **ECMWF AIFS** (ML), and **GFS-ML** (physics + Southeast Asia U-Net bias corrector), plus live GPU **Difference Mode (`Model A − Model B`)**.
+- **Model Lab & Drift Monitor:** Cosine-latitude-weighted forecast verification against **Copernicus ERA5** (and GFS+IFS analysis consensus), cyclone track verification against **GDACS / NOAA IBTrACS**, full **SE Asia ML Training Report** with 95% block-bootstrap confidence intervals, and a **14-day / 30-day rolling drift monitor** with warning thresholds.
+- **Near Me (Privacy-First, EN / VI):** Ranks nearby hazards by distance and hazard-specific relevance radii using browser geolocation (only after clicking **Locate me**), an offline **GeoNames `cities15000`** search bar, or clicking on the globe — plus a 5-day local weather sparkline and full **English / Vietnamese** UI dictionary.
+- **Responsive Non-Overlapping Layout:** Single unified `layoutManager` dock architecture verified across 7 desktop, tablet, and phone viewports (including phone landscape) with zero panel overlap.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Upstream["Public Upstream Data Feeds"]
+        USGS["USGS Earthquakes"]
+        GDACS["GDACS Alerts & Tracks"]
+        EONET["NASA EONET v3"]
+        GFS["NOAA GFS (AWS S3)"]
+        ECMWF["ECMWF IFS & AIFS (Open Data)"]
+        ERA5["Copernicus ERA5\n(ARCO-ERA5 / Earthmover)"]
+        IBTrACS["NOAA IBTrACS v04r01"]
+    end
+
+    subgraph Backend["Backend & Python Weather/ML Pipeline"]
+        Ingest["Node/TS Ingest Scheduler\n(dedupe + upsert, 5m)"]
+        Pipe["Python Weather Pipeline\n(gribberish byte-range, regrid, quantize)"]
+        MLInf["GFS-ML Inference\n(ml/models/cnn_seasia.pt + Storm Guard)"]
+        Verify["Verification & Drift Monitor\n(ERA5 + IBTrACS scoring)"]
+        MLTrain["Offline ML Training Loop\n(ml/build_dataset -> train_cnn -> evaluate)"]
+    end
+
+    subgraph Storage["Storage & Static Assets"]
+        Mongo[("MongoDB\nevents, weather_runs,\nverification_scores,\ncyclone_forecasts")]
+        Static["Static Assets\nserver/public/weather/*.png,*.json\nserver/public/geo/cities15000.min.json"]
+    end
+
+    subgraph App["API & 3D Web Client"]
+        API["Fastify API Server\n(CORS, rate-limit, gzip, immutable cache)"]
+        Web["Vite + TypeScript + Three.js / globe.gl\n(GPGPU wind, scalar shaders, Model Lab, Near Me)"]
+    end
+
+    USGS & GDACS & EONET --> Ingest --> Mongo
+    GFS & ECMWF --> Pipe
+    Pipe --> MLInf
+    Pipe & MLInf --> Static
+    Pipe & MLInf --> Mongo
+    Pipe & ERA5 & IBTrACS --> Verify --> Mongo
+    Verify --> Static
+    GFS & ERA5 --> MLTrain -. "ml/models/" .-> MLInf
+    Mongo & Static --> API --> Web
+```
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for collection schemas, indexes, radial sphere stacking, quantization formulas, and render-loop design.
+
+---
+
+## Quick Start
+
+### Prerequisites
+
+- **Node.js** `22.x`–`24.x` (pinned in [.nvmrc](.nvmrc): `24`) and **npm** `>= 10`
+- **Python** `3.11.x` (pinned in [.python-version](.python-version): `3.11.9`) — needed for the weather pipeline and ML scripts
+- **MongoDB**: either **Docker** (`docker compose up -d`, recommended for local development) or a **MongoDB Atlas** cluster
+
+### 1. Clone & Install
+
+```bash
+git clone https://github.com/swagduck/ML_natural.git
+cd ML_natural
+
+# Install Node workspace dependencies and build @disaster-globe/shared
+npm run setup
+
+# (Optional — for weather forecast downloads, verification & pytest)
+python -m venv .venv
+# Linux/macOS: source .venv/bin/activate
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+> **Note for `GFS-ML` inference:** The pre-trained Southeast Asia CNN bundle (`7.03 MB`) is included under `ml/models/`. To run `gfs_ml` in the pipeline, install CPU-only PyTorch (`pip install torch --index-url https://download.pytorch.org/whl/cpu`). If PyTorch or weights are absent, `gfs_ml` disables itself cleanly with a warning while GFS, IFS, and AIFS continue normally.
+
+### 2. Configure Environment
+
+Copy `server/.env.example` to `server/.env`:
+
+```bash
+# Linux/macOS
+cp server/.env.example server/.env
+
+# Windows PowerShell
+Copy-Item server\.env.example server\.env
+```
+
+Edit `server/.env` and set `MONGODB_URI` and `MONGODB_DB=disaster_globe`:
+
+- **Option A — Local MongoDB via Docker (no cloud account required):**
+  ```bash
+  docker compose up -d
+  ```
+  Then set `MONGODB_URI=mongodb://127.0.0.1:27017` in `server/.env`. (MongoDB is bound exclusively to `127.0.0.1:27017` with persistent named volume `mongo_data`.)
+- **Option B — MongoDB Atlas:**
+  Set `MONGODB_URI=mongodb+srv://<user>:<db_password>@<cluster>.mongodb.net/` with a least-privilege database user restricted to `disaster_globe` (see [SECURITY.md](SECURITY.md)).
+
+Verify database connectivity:
+
+```bash
+npm run db:check
+```
+
+### 3. Run the App (Server + Web)
+
+```bash
+npm run dev
+```
+
+Or run them in two terminals: `npm run dev:server` (Fastify on `http://localhost:3001`) and `npm run dev:web` (Vite on `http://localhost:5173`). Open `http://localhost:5173` — live disaster events hydrate automatically on startup (first ingest completes in ~5–15 seconds).
+
+### 4. Run Disaster Ingest Only (One-Shot)
+
+To fetch USGS + GDACS + NASA EONET into MongoDB once and exit without running the HTTP server:
+
+```bash
+npm run ingest:once
+```
+
+### 5. Run the Weather Forecast Pipeline
+
+The app works immediately with live disaster events even before downloading weather textures. To populate global weather layers:
+
+```bash
+# Fast smoke run (~30–60 s, ~3.5 MB disk): GFS 0..24h every 6h
+npm run pipeline:run -- --models gfs --step-hours 6 --max-hour 24 --skip-verify --skip-cyclones
+
+# Full multi-model run (GFS 3-hourly + IFS 6-hourly + AIFS 6-hourly + GFS-ML + verification)
+npm run pipeline:run -- --models gfs,ifs,aifs,gfs_ml
+```
+
+| Pipeline Mode | Typical First-Run Time | Approximate Disk Use (`server/public/weather` + `pipeline/archive`) |
+| --- | --- | --- |
+| Quick GFS (`0..24h`, 6h step) | ~30–60 s | ~3.5 MB |
+| Full GFS (`0..120h`, 3h step) | ~1–2 min | ~28 MB per run |
+| Full 4 models (`gfs,ifs,aifs,gfs_ml`, 2 retained runs) | ~4–8 min | ~180–260 MB total |
+
+Re-runs are idempotent: already-downloaded frames are skipped automatically.
+
+---
+
+## Southeast Asia ML Bias Correction (`GFS-ML`)
+
+We trained a compact 3-level Residual U-Net CNN (`1.77M` parameters, `6.76 MB` checkpoint committed under [ml/models/](ml/models/README.md)) to predict additive 2 m temperature (`°C`) and 10 m wind speed (`m/s`) residuals (`ERA5 − GFS`) over Southeast Asia (`0–30°N, 90–130°E`, `0.5°` grid), feathered smoothly into global GFS across a `5°` raised-cosine border.
+
+- **Dataset:** `2022-01-01` to `2026-11-09` (`00Z` cycles, `4`-day stride, `6` lead hours `+12h..+120h`, `13,103,532` grid-lead samples, `201 MB` compressed on disk). Inputs: NOAA GFS `0.5°` + static elevation & land-sea mask + `3×3` local neighborhood stats (18 channels, zero truth leakage). Targets: Copernicus ERA5 (`0.25°` anti-aliased to `0.5°`) via Earthmover AWS (train) and Google Cloud ARCO-ERA5 (val/test).
+- **Time-Based Splits (5-day leakage gap):**
+  - **Train:** `2022-01-01` – `2024-12-24` (`273` init dates)
+  - **Validation:** `2025-01-01` – `2025-06-22` (`44` init dates)
+  - **Untouched Test:** `2025-07-01` – `2026-11-09` (`125` init dates, `750` lead-date fields)
+- **High-Wind Storm Guard:** Tuned strictly on the validation split (`w(GFS wind) = 1` below `14 m/s`, smoothly tapering to `0` at `20 m/s`), preserving cyclone peak winds while leaving temperature corrections unchanged.
+
+### Untouched Test-Set Results vs ERA5 (`0–30°N, 90–130°E`, `n = 125` dates)
+
+All metrics below measure **closeness to ERA5 reanalysis** (lower RMSE is closer to ERA5; 95% block-bootstrap confidence intervals are shown vs Raw GFS):
+
+| Model | T2m RMSE (`°C`) | T2m Δ vs Raw GFS (95% CI) | T2m Bias (`°C`) | Wind RMSE (`m/s`) | Wind Δ vs Raw GFS (95% CI) | Wind Bias (`m/s`) | Top 5% Wind (≥10 m/s) Bias |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Raw NOAA GFS | `1.4360` | ref | `-0.3818` | `1.6394` | ref | `+0.2380` | `-0.1458` |
+| Climatological Bias Baseline | `0.9660` | `-0.4700` `[-0.495, -0.447]` | `-0.0763` | `1.5417` | `-0.0976` `[-0.109, -0.087]` | `-0.0170` | `-0.7236` |
+| LightGBM | `0.8558` | `-0.5802` `[-0.610, -0.552]` | `-0.0391` | `1.2216` | `-0.4178` `[-0.447, -0.390]` | `-0.0514` | `-1.6107` |
+| U-Net CNN (unguarded) | `0.7986` | `-0.6374` `[-0.668, -0.609]` | `-0.0287` | `1.1573` | `-0.4821` `[-0.510, -0.454]` | `-0.0056` | `-1.3105` |
+| **GFS-ML (CNN + Storm Guard)** | **`0.7986`** | **`-0.6374`** `[-0.668, -0.609]` | **`-0.0287`** | **`1.2161`** | **`-0.4233`** `[-0.445, -0.400]` | **`+0.0076`** | **`-1.1487`** |
+| ECMWF IFS *(reference, `n=125`)* | `1.0586` | `-0.3774` `[-0.393, -0.362]` | `-0.3050` | `1.2171` | `-0.4223` `[-0.460, -0.386]` | `+0.0032` | `-0.5918` |
+| ECMWF AIFS *(reference, `n=125`)* | `0.6806` | `-0.7554` `[-0.780, -0.731]` | `+0.0699` | `0.9083` | `-0.7311` `[-0.778, -0.685]` | `-0.2445` | `-0.7192` |
+
+See [docs/ML_REPORT.md](docs/ML_REPORT.md) for full regional (`se_asia`, `vietnam_land`, `land`, `sea`), lead-time (`+12h..+120h`), seasonal (`DJF/MAM/JJA/SON`), and typhoon case-study breakdowns.
+
+### Reproducing the ML Pipeline
+
+```bash
+pip install -r requirements-ml.txt
+# Plus PyTorch (see requirements-ml.txt for CPU vs CUDA 12.6 wheel commands)
+
+npm run ml:build-dataset   # Downloads GFS + ERA5 into ml/data/ (~201 MB)
+npm run ml:train           # Trains 3-level Residual U-Net CNN (~2 min on RTX 3050 GPU; slower on CPU)
+npm run ml:evaluate        # Runs full test-set evaluation, bootstrap CIs & gate check
+```
+
+---
+
+## Testing
+
+| Suite | Command | Runs in GitHub CI? | What It Covers |
+| --- | --- | :---: | --- |
+| TypeScript typecheck | `npm run typecheck` | Yes | Strict typecheck across `shared`, `server`, `web` |
+| Production build | `npm run build` | Yes | Full compilation & Vite production bundle |
+| Vitest (server + web) | `npm test` | Yes | Config/CORS/rate-limit/security hardening, MongoDB indexes & dedupe (via `mongodb-memory-server`), multi-model API, Change/Contrast math, Near Me relevance & city search |
+| Python pytest | `python -m pytest pipeline/tests ml/tests -m "not network and not gpu"` | Yes | Cycle picker, GRIB/unit normalization, quantization round-trip, cyclone vortex tracker, ERA5 verification, drift monitor, ML leakage & storm guard, graceful `gfs_ml` fallback |
+| Layout audit (Playwright) | `npm run layout:check` | Local only* | Zero panel overlap / clipping across 7 viewports (`1920×1080` down to `390×844` & `844×390`) × 9 UI states (`63` checks) |
+| Near Me E2E & Privacy | `npm run test:near` | Local only* | End-to-end geolocation/city/globe picking + verifies **zero** user coordinates appear in any network request or URL |
+
+*\*Browser-driven Playwright scripts (`layout:check` and `test:near`) require a running local server (`npm run dev`) plus Chromium/Edge and are intentionally kept as local verification commands rather than GitHub Actions CI jobs.*
+
+---
+
+## Performance
+
+Measured on **Windows 11, Node.js `v24.20.0`, NVIDIA GeForce RTX 3050 Laptop GPU (4 GB VRAM)** at `1440×900` (`1.5×` DPR) using the in-app Dev GPU Perf overlay (`F` key) with `1,000` synthetic disaster events + `20,000` GPGPU wind particles:
+
+| Active Scene Configuration | Avg FPS | 1%-Low FPS | Draw Calls | Est. GPU Texture Memory |
+| --- | :---: | :---: | :---: | :---: |
+| `GFS-ML` + Wind Particles + 2 m Temp + 1,000 events | **120.0 fps** | **91.3 fps** | `19` | `23.0 MB` |
+| Difference Mode (`GFS-ML − GFS`) + Wind + 1,000 events | **119.8 fps** | **82.8 fps** | `19` | `33.6 MB` |
+
+Design constraints maintained across every feature: ~30 draw-call budget, zero heap allocations and zero DOM layout reads inside `requestAnimationFrame`, and immutable `Cache-Control: public, max-age=31536000, immutable` caching for forecast textures.
+
+---
+
+## Project Structure
+
+```text
+.
+├── .github/                  # GitHub Actions CI, Dependabot, PR template
+├── docs/
+│   ├── ARCHITECTURE.md       # System architecture, MongoDB indexes, WebGL stack
+│   ├── ML_REPORT.md          # Full SE Asia ML training & verification report
+│   └── images/               # Compressed README screenshots (<200 KB each)
+├── ml/
+│   ├── models/               # Committed production GFS-ML bundle (7.03 MB) + model card
+│   ├── tests/                # Offline ML unit tests (leakage, splits, storm guard, fallback)
+│   └── *.py                  # Dataset builder, LightGBM & U-Net CNN trainers, evaluator, inference
+├── pipeline/
+│   ├── models/               # NOAA GFS, ECMWF IFS, ECMWF AIFS, and GFS-ML adapters
+│   ├── truth/                # ERA5 (ARCO-ERA5 / Earthmover) & GFS+IFS consensus truth providers
+│   ├── tests/                # Offline pipeline, cyclone tracker, and verification tests
+│   └── *.py                  # Multi-model orchestrator, regridder, 1° archive, verification
+├── scripts/                  # dev-runner, GeoNames city builder, Playwright layout & privacy suites
+├── server/
+│   ├── public/geo/           # Committed offline GeoNames cities15000.min.json
+│   ├── src/                  # Fastify API, security hardening, USGS/GDACS/EONET ingest + dedupe
+│   └── tests/                # Vitest unit & integration suites
+├── shared/                   # Shared TypeScript event & weather contracts
+├── web/                      # Vite + TypeScript + Three.js / globe.gl 3D frontend
+├── DATA_SOURCES.md           # Verified data licences, terms, and in-app attribution text
+├── THIRD_PARTY_LICENSES.md   # Full npm production + Python dependency license audit
+├── SECURITY.md               # Vulnerability reporting & deployment security checklist
+├── CONTRIBUTING.md           # Contributor workflow & checks
+├── docker-compose.yml        # Local MongoDB 7.0 (localhost-only)
+├── requirements.txt          # Pinned Python 3.11 runtime dependencies (CPU-only)
+├── requirements-ml.txt       # Pinned Python ML training dependencies (+ PyTorch notes)
+└── LICENSE                   # MIT License
+```
+
+---
+
+## Limitations
+
+Please read these limitations plainly before interpreting any forecast or verification chart:
+
+1. **ERA5 is a reanalysis, not ground station observations:** All Model Lab and Training Report comparisons against ERA5 measure **closeness to ERA5**, not proof of closeness to reality or local anemometer/thermometer readings. ERA5 also smooths intense tropical cyclone peak winds relative to higher-resolution NWP models and best-track reconnaissance.
+2. **GFS v16 training regime & model drift:** `GFS-ML` was trained strictly on NOAA GFS v16-era runs (`2022–2024`). Its bias patterns may change after major GFS upgrades — NOAA's coupled **GFS v17** upgrade is planned with an unconfirmed implementation date (NWS Public Information Statement `PNS 26-29 Updated` in Oct 2026 revised the target to late 2027; no formal SCN yet). Monitor the rolling 14d/30d drift panel in Model Lab after upstream model updates.
+3. **Extreme-wind damping & storm guard trade-off:** Regression models trained with MSE damp rare extremes. On the windiest 5% of test points (`≥ 10.0 m/s`), the unguarded U-Net CNN showed `-1.31 m/s` bias vs ERA5. Enabling the high-wind storm guard (`14–20 m/s`) reduces extreme bias to `-1.15 m/s` and preserves typhoon-core wind maxima above `20 m/s`, at the cost of `+5.08%` overall wind RMSE (`1.157 → 1.216 m/s`).
+4. **0.5° (~50 km) point-probe grid precision:** Global display grids and the point-probe / Near Me weather sampler operate at `0.5°` (~50 km at the equator), which cannot resolve microclimates, narrow mountain valleys, or sub-grid urban heat islands.
+5. **Upstream feed delays & availability:** USGS, GDACS, NASA EONET, NOAA GFS, ECMWF Open Data, and ARCO-ERA5 can be delayed, incomplete, or temporarily unavailable. Recent ERA5 dates (~2–3 months) reflect provisional **ERA5T** fields subject to minor consolidation revisions.
+
+---
+
+## Disclaimer
+
+This application is an **informational and educational visualization and research project**. It is **not** an official weather forecast or disaster warning system. Forecast maps, ML bias corrections, cyclone tracks, and "Near me" relevance tiers may be delayed, inaccurate, or incomplete. **Do not rely on this project for life-safety, evacuation, aviation, maritime, or emergency decisions.** Always follow official advisories from your national meteorological/hydrological service, civil defense agency, and local emergency authorities.
+
+---
+
+## Privacy ("Near Me")
+
+- Clicking **Locate me** is strictly opt-in (the browser never prompts on page load).
+- Your latitude and longitude are processed **exclusively in browser memory** against the global event list already fetched from `/api/events` and the weather textures already loaded on the GPU.
+- Coordinates are **never** sent to our Fastify API server, never logged, never stored in MongoDB, and never placed in query strings or URL hashes.
+- Remembering your location on the device is **off by default** (`localStorage` only when checked, cleared immediately via **Forget location**).
+- **How this is tested:** `npm run test:near` ([scripts/near-me-e2e.mjs](scripts/near-me-e2e.mjs)) intercepts every outgoing network request across geolocation, offline city search, and globe picking, asserting zero occurrences of user coordinates in URLs, headers, or request payloads.
+
+---
+
+## How This Was Built
+
+I defined the scope, directed the work milestone by milestone, reviewed every result and ran the evaluations. Most of the code was written with an AI coding agent under my direction. Numbers in this repository come from the tests and measurements described in [docs/ML_REPORT.md](docs/ML_REPORT.md).
+
+---
+
+## Roadmap
+
+- Self-host verified NASA Visible Earth (Black Marble / SRTM) textures and replace the runtime CDN starfield with a procedural WebGL starfield shader (see [DATA_SOURCES.md](DATA_SOURCES.md)).
+- Add station-observation verification (e.g., ISD / SYNOP ground stations) alongside ERA5 reanalysis in Model Lab.
+- Expand regional bias-correction evaluation and automatic retraining workflow ahead of NOAA GFS v17.
+- Optional headless WebGL / Playwright nightly workflow for automated visual regression checks.
+
+---
+
+## Acknowledgements
+
+- **Data Providers:** NOAA National Weather Service (GFS via AWS NODD), European Centre for Medium-Range Weather Forecasts (ECMWF Open Data IFS & AIFS, CC BY 4.0), Copernicus Climate Change Service (ERA5 via Google Cloud ARCO-ERA5 and Earthmover AWS Open Data), U.S. Geological Survey (USGS Earthquake Hazards Program), Global Disaster Alert and Coordination System (GDACS — EC-JRC / UN-OCHA), NASA EONET v3, NOAA NCEI IBTrACS v04r01, and GeoNames (`cities15000`, CC BY 4.0). Full attribution and terms are documented in [DATA_SOURCES.md](DATA_SOURCES.md).
+- **Open-Source Libraries:** Three.js, `globe.gl`, `three-globe`, Fastify, MongoDB Node Driver, Vite, Vitest, PyTorch, LightGBM, `gribberish`, `xarray`, `zarr`, `icechunk`, `numpy`, and `scipy`. Complete license audit in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+---
+
+## License
+
+Source code is licensed under the [MIT License](LICENSE). External datasets, the offline GeoNames gazetteer (`server/public/geo/cities15000.min.json`), and derived ML weights (`ml/models/`) remain subject to their respective upstream data licenses listed in [DATA_SOURCES.md](DATA_SOURCES.md).
