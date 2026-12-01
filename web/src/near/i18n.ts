@@ -373,8 +373,8 @@ export const TRAINING_I18N: Record<NearLocale, TrainingReportStrings> = {
     errorMapTitle: 'Raw GFS Mean Difference vs ERA5 (GFS − ERA5) on Test Set',
     errorMapCaption: 'Blue = GFS lower than ERA5 · Red = GFS higher than ERA5 · 0–30°N, 90–130°E',
     driftHeading: 'GFS Operational Version & Data Consistency Notes',
-    gfsMlModelTag: 'Physics + ML correction',
-    gfsMlLegendNote: 'GFS-ML (SE Asia): only 2m Temperature & 10m Wind (with 14–20 m/s storm guard) are ML-corrected inside 0–30°N, 90–130°E (5° edge blend); Clouds, Precip & Pressure are unmodified GFS.',
+    gfsMlModelTag: 'Physics + ML correction · Corrected only where validated',
+    gfsMlLegendNote: 'GFS-ML (SE Asia, corrected only where validated): 2m Temp & 10m Wind (14–20 m/s storm guard) inside 0–30°N, 90–130°E (5° edge blend) at validated 00Z/12Z valid hours (07:00/19:00 ICT), smoothly tapering to unmodified GFS at unvalidated 06Z/18Z hours (13:00/01:00 ICT); Clouds, Precip & Pressure are unmodified GFS.',
     closenessToEra5Badge: 'Closeness to ERA5 (Reanalysis)',
     era5ReanalysisCaveat: 'Important: ERA5 is a gridded atmospheric reanalysis, not station observations. Scores below measure closeness to ERA5; ERA5 also smooths tropical cyclone peak winds relative to higher-resolution NWP and observations.',
     era5ConsistencyHeading: 'ERA5 Data Consistency & ERA5T',
@@ -429,8 +429,8 @@ export const TRAINING_I18N: Record<NearLocale, TrainingReportStrings> = {
     errorMapTitle: 'Sai lệch trung bình GFS thô so với ERA5 (GFS − ERA5)',
     errorMapCaption: 'Xanh = GFS thấp hơn ERA5 · Đỏ = GFS cao hơn ERA5 · 0–30°B, 90–130°Đ',
     driftHeading: 'Ghi chú phiên bản GFS & tính nhất quán dữ liệu',
-    gfsMlModelTag: 'Vật lý + Hiệu chỉnh ML',
-    gfsMlLegendNote: 'GFS-ML (Đông Nam Á): chỉ hiệu chỉnh Nhiệt độ 2m & Gió 10m (kèm bảo vệ bão 14–20 m/s) trong vùng 0–30°B, 90–130°Đ (chuyển tiếp mượt 5°); Mây, Mưa & Áp suất giữ nguyên từ GFS.',
+    gfsMlModelTag: 'Vật lý + Hiệu chỉnh ML · Chỉ hiệu chỉnh nơi đã kiểm chứng',
+    gfsMlLegendNote: 'GFS-ML (Đông Nam Á, chỉ hiệu chỉnh nơi đã kiểm chứng): hiệu chỉnh Nhiệt độ 2m & Gió 10m (bảo vệ bão 14–20 m/s) trong 0–30°B, 90–130°Đ (chuyển tiếp mượt 5°) tại các khung giờ đã kiểm chứng 00Z/12Z (07:00/19:00 giờ VN), giảm mượt về GFS nguyên bản tại 06Z/18Z (13:00/01:00); Mây, Mưa & Áp suất giữ nguyên từ GFS.',
     closenessToEra5Badge: 'Độ sát với ERA5 (Tái phân tích)',
     era5ReanalysisCaveat: 'Lưu ý: ERA5 là dữ liệu tái phân tích dạng lưới, không phải quan trắc trạm đo. Các chỉ số đo độ sát với ERA5; ERA5 cũng làm mượt tốc độ gió đỉnh bão so với mô hình phân giải cao và quan trắc.',
     era5ConsistencyHeading: 'Tính nhất quán ERA5 & ERA5T',
@@ -450,5 +450,163 @@ export const TRAINING_I18N: Record<NearLocale, TrainingReportStrings> = {
     driftColBaseline: 'Chuẩn test',
     driftGfsUpgradeNote: 'Huấn luyện trên dữ liệu giai đoạn GFS v16; độ chính xác có thể thay đổi sau khi GFS nâng cấp.',
     driftNeverDisableNote: 'Chỉ giám sát cảnh báo — không bao giờ tự động tắt GFS-ML.',
+  },
+};
+
+export interface StationCheckStrings {
+  sectionTitle: string;
+  sectionSubtitle: string;
+  notAvailable: string;
+  varTempAdj: string;
+  varTempRaw: string;
+  varWind: string;
+  domains: Record<
+    'vietnam' | 'box' | 'vietnam_north' | 'vietnam_central' | 'vietnam_south' | 'inland_only' | 'coastal_island_only' | 'rest_of_box',
+    string
+  >;
+  decisionVsRawPass: string;
+  decisionVsRawFail: string;
+  decisionVsCalPass: string;
+  decisionVsCalFail: string;
+  colModel: string;
+  colRmse: string;
+  colMae: string;
+  colBias: string;
+  colCorr: string;
+  colVsGfs: string;
+  colVsCal: string;
+  leadChartTitle: string;
+  mapTitle: string;
+  mapSubtitle: string;
+  mapLegendCloser: string;
+  mapLegendWorse: string;
+  scatterTitle: string;
+  scatterModelLabel: string;
+  scatterSelectHint: string;
+  scatterAxisObs: string;
+  scatterAxisFcst: string;
+  operationalHeading: string;
+  validatedOnlyBadge: string;
+  experimentHeading: string;
+  notesHeading: string;
+  sigNote: string;
+  era5RefNote: string;
+  modelLabels: Record<string, string>;
+}
+
+export const STATION_I18N: Record<NearLocale, StationCheckStrings> = {
+  en: {
+    sectionTitle: 'Station Check (Real Weather Observations · NOAA GHCNh)',
+    sectionSubtitle: 'Closeness to surface weather-station observations over Southeast Asia (Vietnam focus)',
+    notAvailable: 'Station verification report not yet generated. Run `python -m ml.evaluate_stations`.',
+    varTempAdj: '2m Temp (elev-adjusted, °C)',
+    varTempRaw: '2m Temp (raw unadjusted, °C)',
+    varWind: '10m Wind Speed (m/s)',
+    domains: {
+      vietnam: 'Vietnam stations',
+      box: 'Whole SE Asia Box (0–30°N, 90–130°E)',
+      vietnam_north: 'Vietnam North (≥20°N)',
+      vietnam_central: 'Vietnam Central (12–20°N)',
+      vietnam_south: 'Vietnam South (<12°N)',
+      inland_only: 'Inland stations only (non-coastal)',
+      coastal_island_only: 'Coastal & island stations only',
+      rest_of_box: 'Rest of SE Asia Box (non-Vietnam)',
+    },
+    decisionVsRawPass: 'Decision rule PASSED: GFS-ML is closer to station observations than raw GFS (both Vietnam & Box)',
+    decisionVsRawFail: 'Decision rule NOT MET vs raw GFS (95% CI did not exclude 0 in both Vietnam & Box)',
+    decisionVsCalPass: 'Decision rule PASSED: GFS-ML is closer to station observations than station-calibrated GFS (both Vietnam & Box)',
+    decisionVsCalFail: 'Decision rule NOT MET vs station-calibrated GFS (95% CI did not exclude 0 in both Vietnam & Box)',
+    colModel: 'Model',
+    colRmse: 'RMSE',
+    colMae: 'MAE',
+    colBias: 'Bias',
+    colCorr: 'Corr',
+    colVsGfs: 'Δ vs GFS (95% CI)',
+    colVsCal: 'Δ vs Sta-Cal (95% CI)',
+    leadChartTitle: 'RMSE vs Lead Time Against Real Stations',
+    mapTitle: 'Per-Station RMSE Change: GFS-ML − Raw GFS',
+    mapSubtitle: 'Click or focus + Enter/Space on any station dot to inspect its forecast-vs-observation scatter.',
+    mapLegendCloser: 'Closer to station obs (Δ < 0)',
+    mapLegendWorse: 'Further from station obs (Δ > 0)',
+    scatterTitle: 'Forecast vs Station Observation (Downsampled Test Pairs)',
+    scatterModelLabel: 'Model',
+    scatterSelectHint: 'Select a station on the map above to inspect scatter pairs.',
+    scatterAxisObs: 'Observed',
+    scatterAxisFcst: 'Forecast',
+    operationalHeading: 'Operational-Like Check (Archived 00Z & 12Z Cycles, 6h Leads)',
+    validatedOnlyBadge: 'Corrected only where validated',
+    experimentHeading: 'Experimental Station-Trained LightGBM (20% Spatial Holdout · Not Live)',
+    notesHeading: 'Verification Scope & Methodological Caveats',
+    sigNote: '★ 95% day-level paired block-bootstrap CI (2,000 resamples) excludes zero. Negative Δ = closer to station observations.',
+    era5RefNote: 'ERA5 is shown purely as a reanalysis reference, not ground truth.',
+    modelLabels: {
+      raw_gfs: 'Raw GFS',
+      station_clim: 'Station Clim (2022–24)',
+      station_cal_gfs: 'Station-Cal GFS (2022–24)',
+      clim_bias: 'Grid Clim Bias',
+      lightgbm: 'Grid LightGBM',
+      cnn_unguarded: 'CNN (Unguarded)',
+      gfs_ml: 'GFS-ML (Guarded CNN)',
+      ifs: 'ECMWF IFS',
+      aifs: 'ECMWF AIFS',
+      era5_ref: 'ERA5 (Reference, not truth)',
+    },
+  },
+  vi: {
+    sectionTitle: 'Kiểm chứng Trạm Đo Thực Tế (NOAA GHCNh)',
+    sectionSubtitle: 'Độ sát với quan trắc trạm khí tượng mặt đất tại Đông Nam Á (trọng tâm Việt Nam)',
+    notAvailable: 'Chưa có báo cáo kiểm chứng trạm đo. Hãy chạy `python -m ml.evaluate_stations`.',
+    varTempAdj: 'Nhiệt độ 2m (hiệu chỉnh độ cao, °C)',
+    varTempRaw: 'Nhiệt độ 2m (chưa hiệu chỉnh độ cao, °C)',
+    varWind: 'Tốc độ gió 10m (m/s)',
+    domains: {
+      vietnam: 'Các trạm Việt Nam',
+      box: 'Toàn vùng ĐNA (0–30°B, 90–130°Đ)',
+      vietnam_north: 'Miền Bắc Việt Nam (≥20°B)',
+      vietnam_central: 'Miền Trung Việt Nam (12–20°B)',
+      vietnam_south: 'Miền Nam Việt Nam (<12°B)',
+      inland_only: 'Chỉ trạm nội địa (không ven biển)',
+      coastal_island_only: 'Chỉ trạm ven biển & hải đảo',
+      rest_of_box: 'Phần còn lại của vùng ĐNA (ngoài VN)',
+    },
+    decisionVsRawPass: 'ĐẠT quy tắc: GFS-ML sát quan trắc trạm đo hơn GFS thô (cả Việt Nam & toàn vùng)',
+    decisionVsRawFail: 'CHƯA ĐẠT quy tắc so với GFS thô (CI 95% chưa loại trừ 0 ở cả Việt Nam & toàn vùng)',
+    decisionVsCalPass: 'ĐẠT quy tắc: GFS-ML sát quan trắc trạm đo hơn GFS hiệu chỉnh theo trạm (cả Việt Nam & toàn vùng)',
+    decisionVsCalFail: 'CHƯA ĐẠT quy tắc so với GFS hiệu chỉnh theo trạm (CI 95% chưa loại trừ 0 ở cả Việt Nam & toàn vùng)',
+    colModel: 'Mô hình',
+    colRmse: 'RMSE',
+    colMae: 'MAE',
+    colBias: 'Độ lệch',
+    colCorr: 'Tương quan',
+    colVsGfs: 'Δ vs GFS (CI 95%)',
+    colVsCal: 'Δ vs GFS-Trạm (CI 95%)',
+    leadChartTitle: 'RMSE theo hạn dự báo so với trạm đo thực tế',
+    mapTitle: 'Thay đổi RMSE theo từng trạm: GFS-ML − GFS thô',
+    mapSubtitle: 'Nhấn hoặc chọn bằng bàn phím (Enter/Space) một điểm trạm để xem biểu đồ phân tán dự báo vs quan trắc.',
+    mapLegendCloser: 'Sát quan trắc trạm hơn (Δ < 0)',
+    mapLegendWorse: 'Xa quan trắc trạm hơn (Δ > 0)',
+    scatterTitle: 'Dự báo so với Quan trắc trạm (mẫu test lấy đều)',
+    scatterModelLabel: 'Mô hình',
+    scatterSelectHint: 'Chọn một trạm trên bản đồ phía trên để xem biểu đồ phân tán.',
+    scatterAxisObs: 'Quan trắc',
+    scatterAxisFcst: 'Dự báo',
+    operationalHeading: 'Kiểm tra Vận hành Thực tế (Chu kỳ 00Z & 12Z lưu trữ, bước 6 giờ)',
+    validatedOnlyBadge: 'Chỉ hiệu chỉnh ở khung giờ đã kiểm chứng',
+    experimentHeading: 'Thử nghiệm LightGBM huấn luyện theo trạm (Giữ lại 20% trạm · Không đưa vào chạy thực)',
+    notesHeading: 'Phạm vi kiểm chứng & Lưu ý phương pháp',
+    sigNote: '★ Khoảng tin cậy 95% block-bootstrap theo ngày (2.000 lần) không chứa 0. Δ âm = sát quan trắc trạm đo hơn.',
+    era5RefNote: 'ERA5 chỉ hiển thị làm mốc tái phân tích tham khảo, không phải giá trị chân lý.',
+    modelLabels: {
+      raw_gfs: 'GFS thô',
+      station_clim: 'Khí hậu trạm (2022–24)',
+      station_cal_gfs: 'GFS hiệu chỉnh trạm (2022–24)',
+      clim_bias: 'Khí hậu sai số lưới',
+      lightgbm: 'LightGBM lưới',
+      cnn_unguarded: 'CNN (chưa bảo vệ bão)',
+      gfs_ml: 'GFS-ML (CNN có bảo vệ)',
+      ifs: 'ECMWF IFS',
+      aifs: 'ECMWF AIFS',
+      era5_ref: 'ERA5 (Tham khảo, không phải chân lý)',
+    },
   },
 };

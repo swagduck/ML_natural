@@ -3852,3 +3852,137 @@ select:focus-visible,
   border-radius: 8px;
   cursor: pointer;
 }
+
+/* ================================================================
+   Milestone 6: Station Check (NOAA GHCNh) inside Model Lab Tab
+   ================================================================ */
+.station-check-section {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.st-decision-badges {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.st-decision-badges .gate-badge {
+  white-space: normal;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.st-validated-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+  white-space: nowrap;
+}
+
+.st-row-ref th,
+.st-row-ref td {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.st-mini-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-bottom: 6px;
+  font-size: 10px;
+  color: var(--text-secondary);
+}
+
+.st-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.st-legend-item i {
+  display: inline-block;
+  width: 9px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.st-map-svg .st-map-dot {
+  cursor: pointer;
+  transition: stroke-width 120ms ease;
+}
+
+.st-map-svg .st-map-dot:hover,
+.st-map-svg .st-map-dot:focus-visible {
+  stroke: #ffffff;
+  stroke-width: 2.2;
+  outline: none;
+}
+
+.st-map-scale {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 10px;
+}
+
+.st-delta-bar {
+  flex: 1 1 auto;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981, #94a3b8 50%, #f59e0b 75%, #ef4444);
+}
+
+.st-inline-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.st-inline-select .lab-select {
+  min-width: 0;
+  padding: 2px 6px;
+  font-size: 10.5px;
+}
+
+.st-selected-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(7, 12, 26, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  margin-bottom: 6px;
+}
+
+.st-selected-name {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.st-selected-stats {
+  font-size: 10px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.st-notes-box {
+  margin-top: 2px;
+}

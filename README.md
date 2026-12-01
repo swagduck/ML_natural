@@ -199,15 +199,34 @@ All metrics below measure **closeness to ERA5 reanalysis** (lower RMSE is closer
 
 See [docs/ML_REPORT.md](docs/ML_REPORT.md) for full regional (`se_asia`, `vietnam_land`, `land`, `sea`), lead-time (`+12h..+120h`), seasonal (`DJF/MAM/JJA/SON`), and typhoon case-study breakdowns.
 
-### Reproducing the ML Pipeline
+### Independent Verification Against Real Weather Stations (NOAA GHCNh, `125` Test Days)
+
+ERA5 is a gridded reanalysis, not ground truth. We therefore verified all models against real surface weather stations from **NOAA NCEI GHCNh** (`0–30°N, 90–130°E`; `406` temp stations with `32` in Vietnam; `369` wind stations with `7` Vietnam ICAO airports; valid at `00Z`/`12Z` = `07:00`/`19:00` ICT, so daily max/min temperature is not covered). Temperature is elevation-adjusted at `6.5 K/km`. 95% CIs use 2,000-replicate paired day-level block bootstrap:
+
+| Model | T2m Vietnam (`32` st, `°C`) | T2m Box (`406` st, `°C`) | Wind Box (`369` st, `m/s`) | Wind Vietnam (`7` airports, `m/s`) |
+| --- | :---: | :---: | :---: | :---: |
+| Raw NOAA GFS | `1.577` | `1.863` | `2.283` | `1.808` |
+| Station-Calibrated GFS *(2022–24 lookup)* | **`1.311`** | **`1.479`** | **`1.421`** | **`1.369`** |
+| **GFS-ML (Guarded CNN)** | **`1.346`** *(Δ `-0.231` vs GFS)* | **`1.601`** *(Δ `-0.263` vs GFS)* | **`2.013`** *(Δ `-0.271` vs GFS)* | **`1.674`** *(Δ `-0.134` vs GFS)* |
+| ECMWF IFS | `1.450` | `1.600` | `2.034` | `1.614` |
+| ECMWF AIFS | `1.201` | `1.493` | `1.891` | `1.486` |
+| *ERA5 (Reference, not truth)* | *`1.133`* | *`1.406`* | *`1.997`* | *`1.592`* |
+
+- **Pre-registered decision rule:** `GFS-ML` **passes vs Raw GFS** (statistically closer to station observations in both Vietnam and Box for T2m and Wind), but **does not beat Station-Calibrated GFS** because ERA5 itself has site-level warm (`+0.3..0.5 °C`) and sheltered-wind (`+1.0 m/s`) offsets vs surface stations.
+- **Operational diurnal guard:** Testing recent `06Z`/`18Z` (`13:00`/`01:00` ICT) frames uncovered afternoon wind degradation in Vietnam (`+0.135 m/s`, CI `[+0.055, +0.214]`) because `sin_hour = ±1` was unseen in training. `GFS-ML` now applies a smooth `cos²(π·h/12)` diurnal validity weight (full correction at validated `00Z`/`12Z`, unmodified GFS at unvalidated `06Z`/`18Z`) and is labeled **"Corrected only where validated"** in the UI. See [docs/ML_REPORT.md](docs/ML_REPORT.md#8-milestone-6-independent-verification-against-real-weather-stations-noaa-ghcnh) for full details and the experimental station-trained LightGBM spatial-holdout study.
+
+### Reproducing the ML & Station Verification Pipeline
 
 ```bash
 pip install -r requirements-ml.txt
 # Plus PyTorch (see requirements-ml.txt for CPU vs CUDA 12.6 wheel commands)
 
-npm run ml:build-dataset   # Downloads GFS + ERA5 into ml/data/ (~201 MB)
-npm run ml:train           # Trains 3-level Residual U-Net CNN (~2 min on RTX 3050 GPU; slower on CPU)
-npm run ml:evaluate        # Runs full test-set evaluation, bootstrap CIs & gate check
+npm run ml:build-dataset         # Downloads GFS + ERA5 into ml/data/ (~201 MB)
+npm run ml:train                 # Trains 3-level Residual U-Net CNN (~2 min on RTX 3050 GPU; slower on CPU)
+npm run ml:evaluate              # Runs full ERA5 test-set evaluation, bootstrap CIs & gate check
+python -m ml.stations_io         # Downloads & QCs NOAA GHCNh stations into gitignored ml/data/stations/ (~44 MB)
+python -m ml.evaluate_stations   # Runs GHCNh station verification, bootstraps & operational archive check
+python -m ml.train_station_lgbm --merge-into-report  # Optional Part C spatial-holdout experiment
 ```
 
 ---

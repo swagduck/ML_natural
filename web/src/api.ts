@@ -4,6 +4,9 @@ import type {
   EventStats,
   SerializedEvent,
   SerializedWeatherRunManifest,
+  StationEvalDomain,
+  StationEvalVariable,
+  StationEvaluationResponse,
   TrainingReportResponse,
   VerificationRegion,
   VerificationSummaryResponse,
@@ -244,4 +247,37 @@ export async function fetchDriftMonitor(
   }
 
   return (await response.json()) as DriftMonitorResponse;
+}
+
+export async function fetchStationEvaluation(
+  params?: {
+    variable?: StationEvalVariable;
+    region?: StationEvalDomain;
+    stationId?: string;
+    includeScatter?: boolean;
+  },
+  signal?: AbortSignal,
+): Promise<StationEvaluationResponse | null> {
+  const qs = new URLSearchParams();
+  if (params?.variable) qs.set('variable', params.variable);
+  if (params?.region) qs.set('region', params.region);
+  if (params?.stationId) qs.set('stationId', params.stationId);
+  if (params?.includeScatter === false) qs.set('includeScatter', 'false');
+  const query = qs.toString();
+
+  const url = `${getApiBaseUrl()}/api/verification/stations${query ? `?${query}` : ''}`;
+  const response = await fetch(url, {
+    headers: { Accept: 'application/json' },
+    signal,
+  });
+
+  if (response.status === 404) {
+    return null;
+  }
+
+  if (!response.ok) {
+    throw new Error(`Failed to fetch station verification report (HTTP ${response.status})`);
+  }
+
+  return (await response.json()) as StationEvaluationResponse;
 }

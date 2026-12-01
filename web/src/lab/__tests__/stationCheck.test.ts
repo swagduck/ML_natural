@@ -1,0 +1,382 @@
+import { describe, expect, it } from 'vitest';
+import type { StationEvaluationResponse } from '@disaster-globe/shared';
+import { STATION_I18N } from '../../near/i18n';
+import {
+  computeScatterBounds,
+  projectStationLonLat,
+  renderStationCheckSection,
+  stationDeltaColor,
+} from '../stationCheckView';
+
+function makeMockStationReport(): StationEvaluationResponse {
+  return {
+    generatedAt: '2026-12-01T14:00:00Z',
+    evalElapsedSec: 12.4,
+    source: {
+      dataset: 'NOAA NCEI Global Historical Climatology Network hourly (GHCNh)',
+      bucket: 'https://noaa-ghcnh-pds.s3.amazonaws.com',
+      format: 'PSV (by-year)',
+      years: [2022, 2023, 2024, 2025, 2026],
+      box: '0-30N, 90-130E',
+    },
+    attribution:
+      'Station observations: NOAA NCEI Global Historical Climatology Network hourly (GHCNh) via AWS Open Data (WMO Resolution 40 applies to select international records).',
+    preRegisteredDecisionRule: '95% CI excludes 0 in both Vietnam and whole box.',
+    localTimeLimitationNote:
+      'Test valid times are 00Z and 12Z (07:00 and 19:00 local time ICT in Vietnam), so daily maximum and minimum temperatures are not covered.',
+    representativenessNote:
+      'Point station observations vs 0.5° grid bilinear interpolation with 6.5 K/km elevation lapse-rate adjustment.',
+    elevationLapseRateKPerKm: 6.5,
+    bootstrapReplicates: 2000,
+    testPeriod: {
+      startDate: '2025-07-01',
+      endDate: '2026-11-09',
+      nDays: 125,
+      initCycleUtc: '00Z',
+      leadHours: [12, 24, 48, 72, 96, 120],
+      validHoursUtc: [0, 12],
+      vietnamLocalHours: ['07:00 ICT', '19:00 ICT'],
+    },
+    trainBaselinePeriod: {
+      startDate: '2022-01-01',
+      endDate: '2024-12-31',
+      nTrainInitDates: 274,
+      note: 'Fitted strictly on 2022-2024.',
+    },
+    stationCounts: {
+      candidatesChecked: 443,
+      includedT2mBox: 280,
+      includedT2mVietnam: 31,
+      includedWindBox: 210,
+      includedWindVietnam: 7,
+      byCountryT2m: { Vietnam: 31 },
+      byCountryWind: { Vietnam: 7 },
+      vietnamRegionsT2m: { vietnam_north: 15, vietnam_central: 8, vietnam_south: 8 },
+      vietnamRegionsWind: { vietnam_north: 2, vietnam_central: 3, vietnam_south: 2 },
+    },
+    inclusionRule: {
+      minTestValidFrac: 0.7,
+      minTrainValidFrac: 0.5,
+      matchWindowMinutes: 30,
+      tempPlausibilityC: [-10, 50],
+      windPlausibilityMs: [0, 60],
+      rejectedQualityCodes: ['2', '3', '6', '7'],
+    },
+    vietnamSampleNote: 'Vietnam has 31 temp stations and 7 wind airport stations.',
+    variables: {
+      t2m: {
+        overallByDomain: {
+          vietnam: {
+            nStations: 31,
+            nDays: 125,
+            nPairedRawGfs: 19000,
+            models: {
+              raw_gfs: { n: 19000, rmse: 2.35, mae: 1.8, bias: -0.45, corr: 0.89 },
+              station_cal_gfs: { n: 19000, rmse: 1.92, mae: 1.48, bias: 0.04, corr: 0.91 },
+              gfs_ml: { n: 19000, rmse: 1.85, mae: 1.42, bias: -0.05, corr: 0.92 },
+              ifs: { n: 19000, rmse: 1.72, mae: 1.31, bias: -0.1, corr: 0.93 },
+              aifs: { n: 19000, rmse: 1.65, mae: 1.24, bias: -0.08, corr: 0.94 },
+              era5_ref: { n: 19000, rmse: 1.41, mae: 1.09, bias: -0.02, corr: 0.95 },
+            },
+          },
+          box: {
+            nStations: 280,
+            nDays: 125,
+            nPairedRawGfs: 170000,
+            models: {
+              raw_gfs: { n: 170000, rmse: 2.45, mae: 1.9, bias: -0.35, corr: 0.88 },
+              station_cal_gfs: { n: 170000, rmse: 2.01, mae: 1.55, bias: 0.02, corr: 0.9 },
+              gfs_ml: { n: 170000, rmse: 1.95, mae: 1.5, bias: -0.06, corr: 0.91 },
+              era5_ref: { n: 170000, rmse: 1.48, mae: 1.12, bias: -0.01, corr: 0.95 },
+            },
+          },
+        },
+        bootstrapByDomain: {
+          vietnam: {
+            vsRawGfs: {
+              gfs_ml: {
+                nDays: 125,
+                nSamples: 19000,
+                rmseModel: 1.85,
+                rmseRef: 2.35,
+                diff: -0.5,
+                ciLow: -0.58,
+                ciHigh: -0.42,
+                significant: true,
+                significantlyBetter: true,
+              },
+            },
+            vsStationCalGfs: {
+              gfs_ml: {
+                nDays: 125,
+                nSamples: 19000,
+                rmseModel: 1.85,
+                rmseRef: 1.92,
+                diff: -0.07,
+                ciLow: -0.12,
+                ciHigh: -0.02,
+                significant: true,
+                significantlyBetter: true,
+              },
+            },
+          },
+          box: {
+            vsRawGfs: {
+              gfs_ml: {
+                nDays: 125,
+                nSamples: 170000,
+                rmseModel: 1.95,
+                rmseRef: 2.45,
+                diff: -0.5,
+                ciLow: -0.56,
+                ciHigh: -0.44,
+                significant: true,
+                significantlyBetter: true,
+              },
+            },
+          },
+        },
+        byLead: {
+          vietnam: {
+            '12': {
+              raw_gfs: { n: 3000, rmse: 2.1, mae: 1.6, bias: -0.4, corr: 0.9 },
+              gfs_ml: { n: 3000, rmse: 1.6, mae: 1.2, bias: -0.04, corr: 0.93 },
+            },
+            '72': {
+              raw_gfs: { n: 3000, rmse: 2.5, mae: 1.9, bias: -0.5, corr: 0.87 },
+              gfs_ml: { n: 3000, rmse: 2.0, mae: 1.5, bias: -0.08, corr: 0.91 },
+            },
+          },
+          box: {},
+        },
+        decisionRule: {
+          closerThanRawGfs: {
+            passed: true,
+            boxSignificantlyBetter: true,
+            vietnamSignificantlyBetter: true,
+            boxDiff: -0.5,
+            boxCi: [-0.56, -0.44],
+            vietnamDiff: -0.5,
+            vietnamCi: [-0.58, -0.42],
+          },
+          closerThanStationCalGfs: {
+            passed: false,
+            boxSignificantlyBetter: false,
+            vietnamSignificantlyBetter: true,
+            boxDiff: 0.02,
+            boxCi: [-0.01, 0.04],
+            vietnamDiff: -0.07,
+            vietnamCi: [-0.12, -0.02],
+          },
+          closerThanStationClim: {
+            passed: true,
+            boxSignificantlyBetter: true,
+            vietnamSignificantlyBetter: true,
+            boxDiff: -0.9,
+            boxCi: [-1.0, -0.8],
+            vietnamDiff: -0.8,
+            vietnamCi: [-0.9, -0.7],
+          },
+        },
+        perStation: [
+          {
+            id: 'VMM00048820',
+            name: 'NOIBAI INTL',
+            country: 'Vietnam',
+            countryCode: 'VM',
+            wmoId: '48820',
+            icaoId: 'VVNB',
+            region: 'vietnam_north',
+            isVietnam: true,
+            lat: 21.22,
+            lon: 105.81,
+            elevationM: 12,
+            modelElevM: 38,
+            landFraction: 1,
+            isCoastalOrIsland: false,
+            n: 720,
+            rmseRawGfs: 2.4,
+            rmseGfsMl: 1.8,
+            rmseDelta: -0.6,
+            rmseStationCal: 1.9,
+            rmseIfs: 1.7,
+            rmseAifs: 1.6,
+            rmseEra5Ref: 1.4,
+            biasRawGfs: -0.5,
+            biasGfsMl: -0.05,
+            corrRawGfs: 0.91,
+            corrGfsMl: 0.94,
+          },
+        ],
+        scatterByStation: {
+          VMM00048820: {
+            obs: [18.5, 22.0, 26.5, 30.2],
+            raw_gfs: [17.8, 21.2, 26.0, 29.8],
+            gfs_ml: [18.4, 22.1, 26.4, 30.0],
+          },
+        },
+      },
+      t2m_raw: {
+        overallByDomain: { box: { nStations: 0, nDays: 0, models: {} } },
+        bootstrapByDomain: {},
+        decisionRule: {
+          closerThanRawGfs: {
+            passed: false,
+            boxSignificantlyBetter: false,
+            vietnamSignificantlyBetter: false,
+            boxDiff: null,
+            boxCi: [null, null],
+            vietnamDiff: null,
+            vietnamCi: [null, null],
+          },
+          closerThanStationCalGfs: {
+            passed: false,
+            boxSignificantlyBetter: false,
+            vietnamSignificantlyBetter: false,
+            boxDiff: null,
+            boxCi: [null, null],
+            vietnamDiff: null,
+            vietnamCi: [null, null],
+          },
+          closerThanStationClim: {
+            passed: false,
+            boxSignificantlyBetter: false,
+            vietnamSignificantlyBetter: false,
+            boxDiff: null,
+            boxCi: [null, null],
+            vietnamDiff: null,
+            vietnamCi: [null, null],
+          },
+        },
+      },
+      wind: {
+        overallByDomain: { box: { nStations: 0, nDays: 0, models: {} } },
+        bootstrapByDomain: {},
+        decisionRule: {
+          closerThanRawGfs: {
+            passed: false,
+            boxSignificantlyBetter: false,
+            vietnamSignificantlyBetter: false,
+            boxDiff: null,
+            boxCi: [null, null],
+            vietnamDiff: null,
+            vietnamCi: [null, null],
+          },
+          closerThanStationCalGfs: {
+            passed: false,
+            boxSignificantlyBetter: false,
+            vietnamSignificantlyBetter: false,
+            boxDiff: null,
+            boxCi: [null, null],
+            vietnamDiff: null,
+            vietnamCi: [null, null],
+          },
+          closerThanStationClim: {
+            passed: false,
+            boxSignificantlyBetter: false,
+            vietnamSignificantlyBetter: false,
+            boxDiff: null,
+            boxCi: [null, null],
+            vietnamDiff: null,
+            vietnamCi: [null, null],
+          },
+        },
+      },
+    },
+    operationalArchiveCheck: {
+      available: true,
+      fixApplied: true,
+      validatedCoveragePolicy: 'Applied only at validated 00Z/12Z hours',
+      t2m: {
+        matchedRuns: 50,
+        cycles: ['00Z', '12Z'],
+        validHoursUtc: [0, 6, 12, 18],
+        validPeriod: ['2026-11-01T00:00Z', '2026-11-28T12:00Z'],
+        buckets: {
+          trained_exact_00z: {
+            box: {
+              models: {
+                gfs: { n: 1000, rmse: 2.2, mae: 1.7, bias: -0.3, corr: 0.9 },
+                gfs_ml: { n: 1000, rmse: 1.85, mae: 1.4, bias: -0.05, corr: 0.92 },
+              },
+              bootstrapGfsMlVsGfs: {
+                nDays: 25,
+                nSamples: 1000,
+                rmseModel: 1.85,
+                rmseRef: 2.2,
+                diff: -0.35,
+                ciLow: -0.45,
+                ciHigh: -0.25,
+                significant: true,
+                significantlyBetter: true,
+              },
+            },
+            vietnam: { models: {}, bootstrapGfsMlVsGfs: null },
+          },
+        },
+      },
+    },
+  };
+}
+
+describe('Station Check View (Milestone 6)', () => {
+  it('projects station coordinates cleanly inside 0-30N, 90-130E', () => {
+    const nw = projectStationLonLat(90, 30, 34, 12, 400, 240);
+    const se = projectStationLonLat(130, 0, 34, 12, 400, 240);
+    const mid = projectStationLonLat(110, 15, 34, 12, 400, 240);
+    expect(nw).toEqual({ x: 34, y: 12 });
+    expect(se).toEqual({ x: 434, y: 252 });
+    expect(mid).toEqual({ x: 234, y: 132 });
+  });
+
+  it('colors negative delta green/teal, near-zero slate, and positive delta amber/red', () => {
+    expect(stationDeltaColor(null, 1.0)).toBe('#64748b');
+    expect(stationDeltaColor(0.01, 1.0)).toBe('#94a3b8');
+    const neg = stationDeltaColor(-0.8, 1.0);
+    const pos = stationDeltaColor(0.8, 1.0);
+    expect(neg).not.toBe(pos);
+    expect(neg.startsWith('rgb(')).toBe(true);
+    expect(pos.startsWith('rgb(')).toBe(true);
+  });
+
+  it('filters nulls and pads scatter bounds cleanly', () => {
+    const res = computeScatterBounds([20, null, 30], [21, 25, 29]);
+    expect(res.pairs).toEqual([
+      { obs: 20, fcst: 21 },
+      { obs: 30, fcst: 29 },
+    ]);
+    expect(res.min).toBeLessThan(20);
+    expect(res.max).toBeGreaterThan(30);
+  });
+
+  it('enforces honest "closer to station observations" wording and never says "more accurate"', () => {
+    for (const loc of ['en', 'vi'] as const) {
+      const serialized = JSON.stringify(STATION_I18N[loc]).toLowerCase();
+      expect(serialized).not.toContain('more accurate');
+      expect(serialized).not.toContain('chính xác hơn');
+    }
+    expect(STATION_I18N.en.decisionVsRawPass.toLowerCase()).toContain('closer to station observations');
+  });
+
+  it('renders accessible SVG map, scatter, caveats, and zero external links in EN and VI', () => {
+    const report = makeMockStationReport();
+    for (const locale of ['en', 'vi'] as const) {
+      const html = renderStationCheckSection(report, locale, {
+        variable: 't2m',
+        domain: 'vietnam',
+        selectedStationId: 'VMM00048820',
+        scatterModel: 'gfs_ml',
+      });
+      expect(html).toContain('data-station-id="VMM00048820"');
+      expect(html).toContain('tabindex="0"');
+      expect(html).toContain('role="button"');
+      expect(html).toContain('07:00 and 19:00');
+      expect(html).toContain('NOIBAI INTL');
+      expect(html).toContain(STATION_I18N[locale].validatedOnlyBadge);
+      expect(html.toLowerCase()).not.toContain('<a ');
+      expect(html.toLowerCase()).not.toContain('target="_blank"');
+      expect(html.toLowerCase()).not.toContain('window.open');
+      expect(html.toLowerCase()).not.toContain('more accurate');
+    }
+  });
+});

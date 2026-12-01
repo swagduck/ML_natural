@@ -4,6 +4,9 @@ import {
   type BootstrapDiffStats,
   type CycloneVerificationResponse,
   type DriftMonitorResponse,
+  type StationEvalDomain,
+  type StationEvalVariable,
+  type StationEvaluationResponse,
   type TrainingEvalRegion,
   type TrainingReportResponse,
   type TrainingTargetVariable,
@@ -14,11 +17,17 @@ import {
 import {
   fetchCycloneVerification,
   fetchDriftMonitor,
+  fetchStationEvaluation,
   fetchTrainingReport,
   fetchVerificationSummary,
 } from '../api';
 import { escapeHtml } from '../globeConfig';
 import { TRAINING_I18N, type NearLocale } from '../near/i18n';
+import {
+  renderStationCheckSection,
+  type StationCheckViewState,
+  type StationScatterModelKey,
+} from './stationCheckView';
 
 const REGION_LABELS: Record<VerificationRegion, string> = {
   global: 'Global',
@@ -915,6 +924,12 @@ export function createModelLabPanel(): ModelLabController {
   let selectedTruth: string | undefined;
   let selectedTrainingVar: TrainingTargetVariable = 't2m';
   let selectedTrainingRegion: TrainingEvalRegion = 'box';
+  let stationState: StationCheckViewState = {
+    variable: 't2m',
+    domain: 'vietnam',
+    selectedStationId: null,
+    scatterModel: 'gfs_ml',
+  };
   let locale: NearLocale = 'en';
   let activeController: AbortController | null = null;
 
@@ -922,6 +937,7 @@ export function createModelLabPanel(): ModelLabController {
   let cycloneData: CycloneVerificationResponse | null = null;
   let trainingReport: TrainingReportResponse | null = null;
   let driftMonitor: DriftMonitorResponse | null = null;
+  let stationReport: StationEvaluationResponse | null = null;
   let isLoading = false;
   let loadError: string | null = null;
 
@@ -1123,6 +1139,7 @@ export function createModelLabPanel(): ModelLabController {
     });
 
     const cycloneChart = renderCycloneBarChart(cycloneData);
+    const stationSection = renderStationCheckSection(stationReport, locale, stationState);
     const driftSection = renderDriftMonitorSection(driftMonitor, locale);
     const trainingSection = renderTrainingReportSection(
       trainingReport,
@@ -1139,6 +1156,7 @@ export function createModelLabPanel(): ModelLabController {
         ${skillChart}
         ${cycloneChart}
       </div>
+      ${stationSection}
       ${driftSection}
       ${trainingSection}
     `;
@@ -1155,7 +1173,7 @@ export function createModelLabPanel(): ModelLabController {
     render();
 
     try {
-      const [summary, cyclones, training, drift] = await Promise.all([
+      const [summary, cyclones, training, drift, stations] = await Promise.all([
         fetchVerificationSummary(
           {
             region: selectedRegion,
@@ -1167,12 +1185,14 @@ export function createModelLabPanel(): ModelLabController {
         fetchCycloneVerification(undefined, signal),
         fetchTrainingReport(signal).catch(() => null),
         fetchDriftMonitor(signal).catch(() => null),
+        fetchStationEvaluation(undefined, signal).catch(() => null),
       ]);
       if (signal.aborted) return;
       summaryData = summary;
       cycloneData = cyclones;
       trainingReport = training;
       driftMonitor = drift;
+      stationReport = stations;
       isLoading = false;
       render();
     } catch (err) {
@@ -1201,6 +1221,51 @@ export function createModelLabPanel(): ModelLabController {
     } else if (target.id === 'tr-region-select') {
       selectedTrainingRegion = target.value as TrainingEvalRegion;
       render();
+    } else if (target.id === 'st-var-select') {
+      stationState = {
+        ...stationState,
+        variable: target.value as StationEvalVariable,
+      };
+      render();
+    } else if (target.id === 'st-domain-select') {
+      stationState = {
+        ...stationState,
+        domain: target.value as StationEvalDomain,
+      };
+      render();
+    } else if (target.id === 'st-scatter-model-select') {
+      stationState = {
+        ...stationState,
+        scatterModel: target.value as StationScatterModelKey,
+      };
+      render();
+    }
+  });
+
+  function selectStationFromTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof Element)) return false;
+    const dot = target.closest('[data-station-id]');
+    if (!dot) return false;
+    const stId = dot.getAttribute('data-station-id');
+    if (!stId || stId === stationState.selectedStationId) return false;
+    stationState = { ...stationState, selectedStationId: stId };
+    render();
+    return true;
+  }
+
+  bodyEl?.addEventListener('click', (ev) => {
+    selectStationFromTarget(ev.target);
+  });
+
+  bodyEl?.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    if (selectStationFromTarget(ev.target)) {
+      ev.preventDefault();
+      // Restore keyboard focus to the newly rendered selected station dot
+      const nextDot = bodyEl.querySelector<SVGElement>(
+        `[data-station-id="${CSS.escape(stationState.selectedStationId ?? '')}"]`,
+      );
+      nextDot?.focus();
     }
   });
 

@@ -422,31 +422,47 @@ async function runStateChecksForViewport(browser, vp, opts) {
   const trainingUiCheck = await page.evaluate(() => {
     const sec = document.getElementById('training-report-section');
     const driftSec = document.getElementById('drift-monitor-section');
+    const stationSec = document.getElementById('station-check-section');
     const body = document.getElementById('model-lab-body');
     const dock = document.getElementById('right-dock');
-    if (!sec || !driftSec || !body || !dock) {
-      return { hasSection: Boolean(sec), hasDrift: Boolean(driftSec), overflowsRightDock: false };
+    if (!sec || !driftSec || !stationSec || !body || !dock) {
+      return {
+        hasSection: Boolean(sec),
+        hasDrift: Boolean(driftSec),
+        hasStationCheck: Boolean(stationSec),
+        overflowsRightDock: false,
+      };
     }
-    driftSec.scrollIntoView({ block: 'start' });
     const dockRect = dock.getBoundingClientRect();
+    stationSec.scrollIntoView({ block: 'start' });
+    const stationRect = stationSec.getBoundingClientRect();
+    driftSec.scrollIntoView({ block: 'start' });
     const driftRect = driftSec.getBoundingClientRect();
     sec.scrollIntoView({ block: 'start' });
     const secRect = sec.getBoundingClientRect();
     return {
       hasSection: true,
       hasDrift: true,
+      hasStationCheck: true,
       overflowsRightDock:
         secRect.right > dockRect.right + 2 ||
         secRect.left < dockRect.left - 2 ||
         driftRect.right > dockRect.right + 2 ||
-        driftRect.left < dockRect.left - 2,
+        driftRect.left < dockRect.left - 2 ||
+        stationRect.right > dockRect.right + 2 ||
+        stationRect.left < dockRect.left - 2,
     };
   });
-  if (!trainingUiCheck.hasSection || !trainingUiCheck.hasDrift || trainingUiCheck.overflowsRightDock) {
+  if (
+    !trainingUiCheck.hasSection ||
+    !trainingUiCheck.hasDrift ||
+    !trainingUiCheck.hasStationCheck ||
+    trainingUiCheck.overflowsRightDock
+  ) {
     results[results.length - 1].violations.push({
       kind: 'training-report-layout',
       target: '#training-report-section',
-      detail: `Training report or drift monitor missing or overflows #right-dock: ${JSON.stringify(trainingUiCheck)}`,
+      detail: `Training report, drift monitor, or station check missing or overflows #right-dock: ${JSON.stringify(trainingUiCheck)}`,
     });
   }
 
