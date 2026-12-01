@@ -1,0 +1,27 @@
+# Pinned Python 3.11 runtime dependencies for the weather forecast pipeline,
+# cyclone tracker, ERA5/analysis verification, and offline unit tests (CPU-only).
+#
+# Install:
+#   pip install -r requirements.txt
+#
+# Optional: To run GFS-ML inference locally (cnn_seasia.pt on CPU), install
+# CPU-only PyTorch (see requirements-ml.txt for Windows/Linux CPU & CUDA notes).
+# If PyTorch or weights are absent, GFS-ML disables itself gracefully with a warning.
+#
+# Optional: Only needed if you configure a personal Copernicus CDS API key fallback:
+#   cdsapi>=0.7.0
+
+numpy==2.4.6
+scipy==1.17.1
+pillow==13.0.0
+requests==2.34.2
+gribberish==0.30.3
+pymongo==4.20.2
+python-dotenv==1.2.4
+xarray==2026.9.0
+zarr==3.1.6
+numcodecs==0.16.6
+fsspec==2026.9.0
+gcsfs==2026.10.1
+icechunk==1.1.21
+pytest==9.1.1

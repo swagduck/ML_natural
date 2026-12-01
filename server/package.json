@@ -1,0 +1,32 @@
+{
+  "name": "@disaster-globe/server",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "npm --workspace=@disaster-globe/shared run build && tsx watch src/index.ts",
+    "build": "npm --workspace=@disaster-globe/shared run build && tsc",
+    "start": "node dist/index.js",
+    "db:check": "tsx src/scripts/dbCheck.ts",
+    "ingest:once": "npm --workspace=@disaster-globe/shared run build && tsx src/scripts/ingestOnce.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@disaster-globe/shared": "*",
+    "@fastify/compress": "^9.3.1",
+    "@fastify/cors": "^11.4.3",
+    "@fastify/rate-limit": "^11.3.0",
+    "@fastify/static": "^11.0.0",
+    "dotenv": "^18.0.10",
+    "fastify": "^5.12.8",
+    "mongodb": "^7.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "mongodb-memory-server": "^11.4.0",
+    "tsx": "^4.23.15",
+    "vitest": "^5.1.2"
+  }
+}

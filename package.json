@@ -1,0 +1,39 @@
+{
+  "name": "disaster-globe-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0 <25.0.0",
+    "npm": ">=10.0.0"
+  },
+  "workspaces": [
+    "shared",
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "setup": "npm ci && npm run build:shared",
+    "dev": "node scripts/dev-runner.mjs",
+    "dev:server": "npm --workspace=server run dev",
+    "dev:web": "npm --workspace=web run dev",
+    "db:check": "npm --workspace=server run db:check",
+    "ingest:once": "npm --workspace=server run ingest:once",
+    "build:shared": "npm --workspace=shared run build",
+    "build:server": "npm --workspace=server run build",
+    "build:web": "npm --workspace=web run build",
+    "build": "npm run build:shared && npm run build:server && npm run build:web",
+    "test": "npm run build:shared && npm --workspace=server run test && npm --workspace=web run test",
+    "typecheck": "npm run build:shared && npm --workspace=server run typecheck && npm --workspace=web run typecheck",
+    "pipeline:run": "python -m pipeline.run",
+    "ml:build-dataset": "python -m ml.build_dataset",
+    "ml:train": "python -m ml.train_cnn",
+    "ml:evaluate": "python -m ml.evaluate",
+    "layout:check": "node scripts/layout-check.mjs",
+    "test:near": "node scripts/near-me-e2e.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.1",
+    "typescript": "^7.0.2"
+  }
+}

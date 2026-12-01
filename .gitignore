@@ -1,0 +1,59 @@
+# Dependencies
+node_modules/
+
+# Environment variables (keep example templates)
+.env
+.env.*
+!.env.example
+!server/.env.example
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Logs & diagnostics
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Coverage, caches & test artifacts
+coverage/
+.vite/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+playwright-report/
+test-results/
+scratch/
+*.tmp
+.tmp/
+
+# Generated weather forecast textures, verification archives, and ML datasets/runs
+server/public/weather/
+pipeline/archive/
+ml/data/
+ml/artifacts/
+
+# Binary model/array artifacts (except the explicitly packaged production model under ml/models/)
+*.npz
+*.pt
+*.pth
+*.ckpt
+*.lgb
+*.onnx
+!ml/models/*.pt
+!ml/models/*.npz

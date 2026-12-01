@@ -1,0 +1,7 @@
+[tool.pytest.ini_options]
+testpaths = ["pipeline/tests", "ml/tests"]
+addopts = "--strict-markers"
+markers = [
+    "network: tests that download live remote datasets (NOAA, ECMWF, ERA5, IBTrACS) and are skipped in CI",
+    "gpu: tests that require an NVIDIA CUDA GPU and are skipped in CI",
+]

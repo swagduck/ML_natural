@@ -1,0 +1,21 @@
+# Pinned ML training & evaluation dependencies (Southeast Asia GFS-ML bias corrector).
+#
+# Step 1: Install base pipeline dependencies + LightGBM:
+#   pip install -r requirements-ml.txt
+#
+# Step 2: Install PyTorch matching your platform (CPU or NVIDIA CUDA):
+#
+#   Linux / Windows — CPU-only (sufficient for GFS-ML inference & small tests):
+#     pip install torch --index-url https://download.pytorch.org/whl/cpu
+#
+#   Linux / Windows — NVIDIA GPU with CUDA 12.6 (used to train cnn_seasia.pt on RTX 3050):
+#     pip install torch --index-url https://download.pytorch.org/whl/cu126
+#
+#   macOS (Apple Silicon / CPU):
+#     pip install torch
+#
+# Reference training environment used for the published model in ml/models/:
+#   Python 3.11.9, torch==2.14.1+cu126, NVIDIA GeForce RTX 3050 Laptop GPU (4 GB VRAM)
+
+-r requirements.txt
+lightgbm==4.7.0
