@@ -1,0 +1,17 @@
+title = "Disaster Globe gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic unit-test MongoDB URI redaction fixtures (zero real credentials)"
+paths = [
+  '''server/tests/config\.test\.ts''',
+  '''server/tests/ingestAndApi\.integration\.test\.ts''',
+]
+regexTarget = "line"
+regexes = [
+  '''mongodb(\+srv)?://example-user:(superSecret123|topSecret|realPass|secretPwd|<db_password>|%3Cdb_password%3E)@cluster0\.example\.mongodb\.net/''',
+  '''mongodb://admin:p@ss!word@localhost:27017/''',
+  '''mongodb\+srv://<user>:realPass@<cluster>\.mongodb\.net/''',
+]
