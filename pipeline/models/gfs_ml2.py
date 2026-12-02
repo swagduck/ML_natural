@@ -131,7 +131,7 @@ def _fetch_or_load_rh2m_box(
     cyc = run_dt.strftime("%H")
     stem = f"{gfs_base_url}/gfs.{dstr}/{cyc}/atmos/gfs.t{cyc}z.pgrb2.0p50.f{forecast_hour:03d}"
     try:
-        idx_resp = request_with_retry(session, f"{stem}.idx", timeout=20.0)
+        idx_resp = request_with_retry(session, "GET", f"{stem}.idx", timeout=20.0)
         if idx_resp.status_code != 200:
             return None
         entries = parse_gfs_idx(idx_resp.text)
@@ -141,7 +141,7 @@ def _fetch_or_load_rh2m_box(
         inst = [e for e in matches if "ave" not in e.forecast_desc.lower()]
         entry = inst[0] if inst else matches[0]
         rng = f"bytes={entry.start_byte}-{entry.end_byte}" if entry.end_byte is not None else f"bytes={entry.start_byte}-"
-        resp = request_with_retry(session, stem, headers={"Range": rng}, timeout=30.0)
+        resp = request_with_retry(session, "GET", stem, headers={"Range": rng}, timeout=30.0)
         if resp.status_code not in (200, 206):
             return None
         arr, lats, lons = decode_grib2_with_coords(resp.content)

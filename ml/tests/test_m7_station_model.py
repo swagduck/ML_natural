@@ -332,3 +332,58 @@ def test_gfs_ml2_inference_land_only_support_radius_and_wind_passthrough():
     inland_core = (corr.lsm >= 0.8) & (corr.support_weights["t2m"] >= 0.9) & (corr.feather_mask >= 0.9)
     assert float(np.max(np.abs(box_diff[inland_core]))) > 0.1
 
+
+def test_gfs_ml2_rh2m_fetcher_passes_http_method_and_caches(tmp_path, monkeypatch):
+    from pipeline.models import gfs_ml2 as mod
+
+    seen_calls: list[tuple[str, str]] = []
+
+    class _FakeResp:
+        def __init__(self, status_code: int, text: str = "", content: bytes = b""):
+            self.status_code = status_code
+            self.text = text
+            self.content = content
+
+    def _fake_request(session, method, url, **kwargs):
+        seen_calls.append((method, url))
+        if url.endswith(".idx"):
+            return _FakeResp(200, text="1:0:d=2026120100:RH:2 m above ground:anl:\n2:200:d=2026120100:TMP:2 m above ground:anl:\n")
+        return _FakeResp(206, content=b"fake-grib")
+
+    def _fake_decode(raw_bytes):
+        lats = np.linspace(90.0, -90.0, 361, dtype=np.float32)
+        lons = np.linspace(0.0, 359.5, 720, dtype=np.float32)
+        return np.full((361, 720), 68.5, dtype=np.float32), lats, lons
+
+    monkeypatch.setattr(mod, "request_with_retry", _fake_request)
+    monkeypatch.setattr(mod, "decode_grib2_with_coords", _fake_decode)
+
+    box = mod._fetch_or_load_rh2m_box(
+        gfs_dir=tmp_path,
+        run_dt=datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc),
+        forecast_hour=0,
+        gfs_base_url="https://example.invalid",
+        session=object(),  # type: ignore[arg-type]
+        allow_network=True,
+    )
+    assert box is not None
+    assert box.shape == (61, 81)
+    assert float(np.mean(box)) == pytest.approx(68.5, abs=0.2)
+    assert len(seen_calls) == 2
+    assert seen_calls[0][0] == "GET" and seen_calls[0][1].endswith(".idx")
+    assert seen_calls[1][0] == "GET" and not seen_calls[1][1].endswith(".idx")
+
+    # Second call hits local cache without any HTTP calls
+    seen_calls.clear()
+    box_cached = mod._fetch_or_load_rh2m_box(
+        gfs_dir=tmp_path,
+        run_dt=datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc),
+        forecast_hour=0,
+        gfs_base_url="https://example.invalid",
+        session=object(),  # type: ignore[arg-type]
+        allow_network=False,
+    )
+    assert box_cached is not None
+    assert len(seen_calls) == 0
+
+
