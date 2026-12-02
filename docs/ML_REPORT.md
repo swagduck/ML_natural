@@ -391,11 +391,76 @@ Evaluating the full production `lgbm_m7_t2m.txt` model on `10` recent dates (`32
   - **Valid-hour sweep (`00Z` through `21Z`):** **Zero degradations across all 8 valid hours** — notably at `06Z` (`2.272 → 1.775 °C`) and `18Z` (`1.602 → 1.191 °C`), where `GFS-ML v1` is switched off by design.
 - **1° Pipeline Archive Reference (`56` runs, `00Z/12Z` only):** Confirms live archived `GFS-ML v1` stayed consistent with M6 (`T2m` Box `2.114 → 1.796 °C`, `n=102,625`; `Wind` Box `2.042 → 1.928 m/s`, `n=56,882`).
 
+### 9.11 Exploratory Stratified Analysis — `GFS-ML v2` vs `GFS-ML v1` by `v1` Activity, Cycle & Valid Hour (`S2` Unseen Stations, 2 m Temperature)
+
+> **Exploratory analysis notice:** This section is a **post-hoc exploratory analysis** on the exact same frozen `S2` out-of-fold test predictions (`ml/analyze_m7_stratified.py`, bit-for-bit verified against Section 9.6). It is **not** part of the pre-registered integration decision in Sections 9.1–9.3, involved **zero retraining and zero test-set tuning**, and made **no change** to the shipped `gfs_ml` (`v1`) or `gfs_ml2` (`v2`) products. All ΔRMSE confidence intervals below use the exact same dual bootstrap (wider of 2,000-replicate paired day-level and `K = 5` spatial-block 95% CIs; negative = closer to station observations for `v2`).
+
+#### (a) Split by `GFS-ML v1` Activity (`v1` Fully Active vs. `v1` Partly or Fully Switched Off)
+
+| Stratum & Domain (`S2` Unseen T2m) | Pairs (`n`) | Raw GFS (`°C`) | GFS-ML v1 (`°C`) | GFS-ML v2 (`°C`) | `v2 − v1` (Wider 95% CI) | Day CI / Spatial CI (`v2 − v1`) | `v2 − Raw GFS` (Wider 95% CI) |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **(a) `v1` fully active (`00Z`/`12Z`, `lead ≥ 12 h`) — Box** | `455,109` | `2.104` | **`1.713`** | `1.801` | `+0.088` `[-0.004, +0.157]` *(n.s. wider)* | Day `[+0.072, +0.104]` · Sp `[-0.004, +0.157]` | `-0.303` `[-0.364, -0.226]` |
+| **(a) `v1` fully active (`00Z`/`12Z`, `lead ≥ 12 h`) — Vietnam** | `33,082` | `1.761` | **`1.364`** | `1.555` | `+0.191` `[-0.032, +0.221]` *(n.s. wider)* | Day `[+0.162, +0.221]` · Sp `[-0.032, +0.208]` | `-0.206` `[-0.241, +0.005]` |
+| **(b) `v1` partly/fully off (`03/09/15/21Z`, `06/18Z`, `<12 h`) — Box** | `944,951` | `2.201` | `2.143` | **`1.829`** | **`-0.314`** `[-0.348, -0.258]` | Day `[-0.332, -0.298]` · Sp `[-0.348, -0.258]` | `-0.372` `[-0.423, -0.295]` |
+| **(b) `v1` partly/fully off (`03/09/15/21Z`, `06/18Z`, `<12 h`) — Vietnam** | `71,099` | `2.024` | `1.976` | **`1.752`** | **`-0.224`** `[-0.852, -0.168]` | Day `[-0.259, -0.191]` · Sp `[-0.852, -0.168]` | `-0.273` `[-0.853, -0.218]` |
+| *(b1) `06Z`/`18Z` (`v1` fully off, weight `0.0`) — Box* | `594,219` | `2.296` | `2.296` | **`1.881`** | **`-0.416`** `[-0.481, -0.313]` | Day `[-0.434, -0.397]` · Sp `[-0.481, -0.313]` | `-0.416` `[-0.484, -0.313]` |
+| *(b1) `06Z`/`18Z` (`v1` fully off, weight `0.0`) — Vietnam* | `46,426` | `2.165` | `2.165` | **`1.840`** | **`-0.324`** `[-1.037, -0.254]` | Day `[-0.364, -0.289]` · Sp `[-1.037, -0.254]` | `-0.324` `[-1.037, -0.254]` |
+| *(b2) `03/09/15/21Z` (`v1` half weight `0.5`) — Box* | `167,246` | `2.093` | `1.903` | **`1.771`** | **`-0.133`** `[-0.176, -0.093]` | Day `[-0.153, -0.111]` · Sp `[-0.176, -0.093]` | `-0.323` `[-0.362, -0.271]` |
+| *(b2) `03/09/15/21Z` (`v1` half weight `0.5`) — Vietnam* | `11,232` | `1.826` | `1.628` | `1.639` | `+0.011` `[-0.317, +0.068]` *(n.s.)* | Day `[-0.039, +0.068]` · Sp `[-0.317, +0.042]` | `-0.188` `[-0.333, -0.132]` |
+| *(b3) `00Z`/`12Z`, `lead < 12 h` (`v1` lead-ramped) — Box* | `183,486` | `1.968` | `1.811` | **`1.708`** | **`-0.103`** `[-0.154, -0.055]` | Day `[-0.119, -0.088]` · Sp `[-0.154, -0.055]` | `-0.259` `[-0.327, -0.175]` |
+| *(b3) `00Z`/`12Z`, `lead < 12 h` (`v1` lead-ramped) — Vietnam* | `13,441` | `1.644` | `1.499` | `1.512` | `+0.013` `[-0.016, +0.042]` *(n.s.)* | Day `[-0.016, +0.042]` · Sp `[-0.008, +0.038]` | `-0.132` `[-0.167, +0.025]` |
+
+- **Common-sample ECMWF IFS / AIFS / ERA5 overlap (100% inside stratum `(a)`, `00Z` cycle leads `12–120 h`; `n = 0` inside stratum `(b)` because our ECMWF archive covers `00Z` `12–120 h` only):**
+  - **Box (`227,590` pairs):** Raw `1.875` | `v1` `1.631` | `v2` `1.673` | IFS `1.608` | AIFS `1.491` | ERA5 ref `1.408 °C`.
+    - `v2 − v1 = +0.042 [-0.041, +0.115]` (day CI `[+0.029, +0.055]`), `v2 − IFS = +0.064 [+0.031, +0.087]`, `v2 − AIFS = +0.181 [+0.079, +0.277]`; `v1 − IFS = +0.023 [-0.044, +0.087]` (n.s.), `v1 − AIFS = +0.140 [+0.092, +0.179]`.
+  - **Vietnam (`16,782` pairs):** Raw `1.582` | `v1` `1.338` | `v2` `1.514` | IFS `1.443` | AIFS `1.190` | ERA5 ref `1.123 °C`.
+    - `v2 − v1 = +0.176 [-0.093, +0.212]` (day CI `[+0.140, +0.212]`), `v2 − IFS = +0.071 [-0.151, +0.131]` (n.s. wider; day CI `[+0.029, +0.112]`), `v2 − AIFS = +0.323 [+0.009, +0.364]`; `v1 − IFS = -0.105 [-0.334, -0.050]`, `v1 − AIFS = +0.148 [+0.064, +0.170]`.
+
+#### (b) Split by GFS Init Cycle (`00Z`, `06Z`, `12Z`, `18Z`) — `S2` Unseen T2m
+
+| Cycle | Domain | Pairs (`n`) | `v1` Active Share | Raw GFS | GFS-ML v1 | GFS-ML v2 | `v2 − v1` (Wider 95% CI) | `v2 − Raw GFS` (Wider 95% CI) |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `00Z` | Box | `362,118` | `62.9%` | `1.947` | `1.780` | **`1.708`** | **`-0.072`** `[-0.115, -0.025]` | `-0.240` `[-0.268, -0.201]` |
+| `00Z` | Vietnam | `26,328` | `63.7%` | `1.718` | `1.555` | `1.595` | `+0.040` `[-0.465, +0.073]` *(day `[+0.008, +0.073]`)* | `-0.123` `[-0.441, -0.082]` |
+| `06Z` | Box | `355,952` | `0.0%` | `2.512` | `2.445` | **`2.021`** | **`-0.424`** `[-0.482, -0.340]` | `-0.491` `[-0.559, -0.381]` |
+| `06Z` | Vietnam | `26,196` | `0.0%` | `2.355` | `2.299` | **`1.971`** | **`-0.328`** `[-1.344, -0.263]` | `-0.385` `[-1.346, -0.324]` |
+| `12Z` | Box | `354,191` | `64.2%` | `2.219` | `1.861` | `1.854` | `-0.007` `[-0.067, +0.037]` *(n.s.)* | `-0.365` `[-0.449, -0.268]` |
+| `12Z` | Vietnam | `25,697` | `63.4%` | `1.868` | **`1.513`** | `1.585` | **`+0.072`** `[+0.045, +0.097]` *(v1 closer)* | `-0.284` `[-0.312, +0.087]` |
+| `18Z` | Box | `327,799` | `0.0%` | `1.935` | `1.893` | **`1.666`** | **`-0.226`** `[-0.259, -0.189]` | `-0.269` `[-0.317, -0.213]` |
+| `18Z` | Vietnam | `25,960` | `0.0%` | `1.769` | `1.735` | **`1.581`** | **`-0.154`** `[-0.373, -0.094]` | `-0.188` `[-0.413, -0.126]` |
+
+#### (c) Split by Valid UTC Hour (`00Z`–`21Z`) — `S2` Unseen T2m
+
+| Valid UTC | Local ICT | `v1` Diurnal Weight | Box: Raw / `v1` / `v2` (`°C`) | Box `v2 − v1` (Wider 95% CI) | Vietnam: Raw / `v1` / `v2` (`°C`) | Vietnam `v2 − v1` (Wider 95% CI) |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `00Z` | `07:00` | `1.0` (`≥12 h`) | `1.691` / `1.564` / `1.565` | `+0.001` `[-0.070, +0.072]` *(n.s.)* | `1.423` / `1.299` / `1.454` | `+0.155` `[-0.107, +0.192]` *(day `[+0.117, +0.192]`)* |
+| `03Z` | `10:00` | `0.5` | `2.263` / `2.141` / **`1.820`** | **`-0.322`** `[-0.451, -0.224]` | `1.921` / `1.822` / **`1.673`** | **`-0.148`** `[-0.808, -0.070]` |
+| `06Z` | `13:00` | `0.0` *(off)* | `2.660` / `2.660` / **`2.119`** | **`-0.541`** `[-0.637, -0.420]` | `2.568` / `2.568` / **`2.127`** | **`-0.441`** `[-1.673, -0.364]` |
+| `09Z` | `16:00` | `0.5` | `2.420` / `2.187` / **`2.081`** | **`-0.106`** `[-0.177, -0.043]` | `2.113` / `1.925` / `1.950` | `+0.025` `[-0.677, +0.095]` *(n.s.)* |
+| `12Z` | `19:00` | `1.0` (`≥12 h`) | `2.381` / `1.901` / `1.961` | `+0.059` `[-0.018, +0.118]` *(day `[+0.036, +0.085]`)* | `1.989` / **`1.502`** / `1.627` | **`+0.125`** `[+0.076, +0.191]` *(v1 closer)* |
+| `15Z` | `22:00` | `0.5` | `1.837` / `1.580` / `1.590` | `+0.011` `[-0.043, +0.053]` *(n.s.)* | `1.711` / `1.409` / `1.441` | `+0.032` `[-0.121, +0.384]` *(n.s.)* |
+| `18Z` | `01:00` | `0.0` *(off)* | `1.776` / `1.776` / **`1.554`** | **`-0.221`** `[-0.269, -0.169]` | `1.649` / `1.649` / `1.489` | `-0.160` `[-0.434, +0.364]` *(day `[-0.194, -0.126]`)* |
+| `21Z` | `04:00` | `0.5` | `1.658` / `1.488` / `1.448` | `-0.041` `[-0.112, +0.023]` *(n.s.)* | `1.515` / `1.280` / `1.446` | `+0.166` `[-0.088, +0.609]` *(day `[+0.076, +0.250]`)* |
+
+- **Common-sample `00Z` cycle breakdown by valid hour (`00Z` vs `12Z`):**
+  - At `00Z` valid hour (leads `24/48/72/120 h`): Box (`181,572` pairs) `v1 1.589` vs `v2 1.604` (`+0.016 [-0.062, +0.088]`, IFS `1.521`, AIFS `1.485`); Vietnam (`13,397` pairs) `v1 1.320` vs `v2 1.488` (`+0.169 [-0.142, +0.207]`, day CI `[+0.130, +0.207]`, IFS `1.390`, AIFS `1.187`).
+  - At `12Z` valid hour (`lead 12 h`): Box (`46,018` pairs) **`v1 1.788`** vs `v2 1.918` (**`v2 − v1 = +0.130 [+0.038, +0.202] °C`**, IFS `1.915`, AIFS `1.514`); Vietnam (`3,385` pairs) **`v1 1.407`** vs `v2 1.610` (**`v2 − v1 = +0.203 [+0.097, +0.322] °C`**, IFS `1.637`, AIFS `1.204`).
+
+#### (d) Plain-Language Verdict & Options for a Later Version (No Product Change in M7)
+
+- **Does `v2` beat `v1` inside `v1`'s validated domain?** **No.** `GFS-ML v2` is closer to station observations than `GFS-ML v1` overall (`-0.194 °C` Box / `-0.112 °C` Vietnam) **mainly because `v2` works at all hours (`06Z`/`18Z`, `03/09/15/21Z`, and leads `< 12 h`) where `v1` is switched off or attenuated** (`-0.314 [-0.348, -0.258] °C` Box; `-0.224 [-0.852, -0.168] °C` Vietnam). Inside `v1`'s validated domain (`00Z`/`12Z` valid hours, `lead ≥ 12 h`), `v1` has lower point RMSE on unseen stations (`v2 − v1 = +0.088 [-0.004, +0.157] °C` Box, day CI `[+0.072, +0.104]`; `+0.191 [-0.032, +0.221] °C` Vietnam, day CI `[+0.162, +0.221]`), and **`v1` is statistically closer than `v2` even on the wider dual CI** at `12Z` valid hour (`19:00` ICT) in Vietnam (`+0.125 [+0.076, +0.191] °C`), on the `12Z` cycle in Vietnam (`+0.072 [+0.045, +0.097] °C`), and on `00Z`-cycle `12Z` valid hour (`+0.130 [+0.038, +0.202] °C` Box; `+0.203 [+0.097, +0.322] °C` Vietnam).
+- **Likely cause:** On unseen stations (`≥ 100 km` from training stations in `S2`), `v1` benefits from dense `61×81` gridded training across `273` init dates (`4`-day stride) specifically at `00Z`/`12Z`, whereas `v2` was trained on `437` sparse land stations across `55` init dates (`20`-day stride). (At *known* stations in `S1`, `v2` beats `v1` even at `00Z`: `1.337` vs `1.630 °C` Box, `1.234` vs `1.338 °C` Vietnam.)
+- **Product status & options for a later version (not changed here):** Both `gfs_ml` (`v1`) and `gfs_ml2` (`v2`) remain unchanged in M7. Options to evaluate on a fresh post-M7 holdout split in a future version:
+  1. **Valid-hour / temporal-weight routing:** Route or blend ERA5-trained `v1` at `00Z`/`12Z` (`lead ≥ 12 h`) with station-trained `v2` at all other valid hours and short leads.
+  2. **Denser training init dates for `v2`:** Retrain `v2` on a denser init-date stride (e.g., `4`-day stride = `~273` training dates matching `v1`, instead of M7's `20`-day stride of `55` dates).
+  3. **ERA5 pretraining / residual stacking:** Learn station residuals on top of `v1`'s gridded spatial structure (or multi-task ERA5 + station loss) to combine dense spatial transfer with station-calibrated diurnal coverage.
+
 ---
 
 ## 10. What Remains Unproven & Next Steps
 
 1. **Open-ocean temperature & station support boundary:** `GFS-ML v2` resolves the M6 diurnal `06Z`/`18Z` gap for land 2m temperature within `300–500 km` of SE Asia training stations, but has **no marine buoy/ship training coverage** and therefore deliberately tapers to unmodified raw GFS over ocean cells (`land_fraction < 0.2`) and beyond `500 km`.
-2. **Surface wind & storm-hazard boundary (`wind` NOT integrated in `gfs_ml2`):** M7 confirmed that training directly on sheltered surface anemometers severely degrades the strongest 5% of observed winds (`+1.167 m/s` Box / `+1.898 m/s` Vietnam) and failed the Vietnam spatial gate (`7` ICAO airports only). `GFS-ML v2` keeps unmodified GFS wind, and neither `GFS-ML v1` nor station-trained wind should ever be used for storm hazard communication.
-3. **`06Z`/`18Z` ECMWF IFS/AIFS overlap:** Our local ECMWF test archive covers `00Z` cycles only, so paired comparisons against IFS and AIFS at `06Z`/`18Z` init cycles remain unmeasured.
-4. **ERA5 non-independence & future GFS v17:** Both `GFS-ML v1` and `GFS-ML v2` were trained on NOAA GFS v16-era data (`2022–2024`). Retraining and re-gating will be required once NOAA transitions operationally to GFS v17 (planned, date unconfirmed).
+2. **Unseen-station trade-off inside `v1`'s `00Z`/`12Z` domain:** Exploratory stratified checks (Section 9.11) show `v2` does not beat `v1` inside `v1`'s validated `00Z`/`12Z` (`lead ≥ 12 h`) unseen-station domain (`v1` is statistically closer on `12Z` Vietnam and `00Z`-cycle `12Z` Box/Vietnam even on the wider dual CI). Evaluating valid-hour routing or denser-stride `v2` retraining on a fresh holdout split is a clear next step.
+3. **Surface wind & storm-hazard boundary (`wind` NOT integrated in `gfs_ml2`):** M7 confirmed that training directly on sheltered surface anemometers severely degrades the strongest 5% of observed winds (`+1.167 m/s` Box / `+1.898 m/s` Vietnam) and failed the Vietnam spatial gate (`7` ICAO airports only). `GFS-ML v2` keeps unmodified GFS wind, and neither `GFS-ML v1` nor station-trained wind should ever be used for storm hazard communication.
+4. **`06Z`/`18Z` ECMWF IFS/AIFS overlap:** Our local ECMWF test archive covers `00Z` cycles (`leads 12–120 h`) only, so paired comparisons against IFS and AIFS inside stratum `(b)` (`06Z`/`18Z`, `03/09/15/21Z`, `lead < 12 h`) remain unmeasured.
+5. **ERA5 non-independence & future GFS v17:** Both `GFS-ML v1` and `GFS-ML v2` were trained on NOAA GFS v16-era data (`2022–2024`). Retraining and re-gating will be required once NOAA transitions operationally to GFS v17 (planned, date unconfirmed).

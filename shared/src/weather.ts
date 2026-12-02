@@ -904,6 +904,80 @@ export interface StationM7UnetComparison {
   >;
 }
 
+export interface StationM7StratifiedDomainSlice {
+  nPairs: number;
+  nStations: number;
+  nDays: number;
+  nSpatialBlocks?: number;
+  models: Record<string, StationM7Metrics>;
+  pairedBootstrapCIs: Record<string, StationM7DualCi>;
+  commonSampleIfsAifs?: {
+    nPairs: number;
+    nStations?: number;
+    nDays?: number;
+    note?: string;
+    models?: Record<string, StationM7Metrics>;
+    pairedBootstrapCIs?: Record<string, StationM7DualCi>;
+  };
+}
+
+export interface StationM7StratifiedEntry {
+  label?: string;
+  cycleUtc?: number;
+  v1FullyActiveFraction?: number;
+  validHourUtc?: number;
+  v1WeightNote?: string;
+  box: StationM7StratifiedDomainSlice;
+  vietnam: StationM7StratifiedDomainSlice;
+}
+
+export interface StationM7StratifiedT2m {
+  exploratory: boolean;
+  statusNote: string;
+  generatedAt: string;
+  variable: 't2m';
+  scenario: string;
+  bootstrapMethod: string;
+  v1DomainVerdict: {
+    boxInsideV1Domain: string;
+    vietnamInsideV1Domain: string;
+    v2BeatsV1InsideV1Domain: boolean;
+    boxDeltaM7MinusV1: {
+      point: number | null;
+      ci95Low: number | null;
+      ci95High: number | null;
+      dayCi95Low: number | null;
+      dayCi95High: number | null;
+      spatialCi95Low: number | null;
+      spatialCi95High: number | null;
+      widerSource: string;
+    };
+    vietnamDeltaM7MinusV1: {
+      point: number | null;
+      ci95Low: number | null;
+      ci95High: number | null;
+      dayCi95Low: number | null;
+      dayCi95High: number | null;
+      spatialCi95Low: number | null;
+      spatialCi95High: number | null;
+      widerSource: string;
+    };
+    v1CloserWithWiderCiExcludingZeroSlices: Array<{
+      slice: string;
+      point: number | null;
+      ci95Low: number | null;
+      ci95High: number | null;
+      widerSource: string;
+    }>;
+    plainSummary: string;
+    futureOptionsIfV1StrongerInDomain: string[];
+  };
+  byV1Activity: Record<string, StationM7StratifiedEntry>;
+  byV1Substratum: Record<string, StationM7StratifiedEntry>;
+  byCycleUtc: Record<string, StationM7StratifiedEntry>;
+  byValidHourUtc: Record<string, StationM7StratifiedEntry>;
+}
+
 export interface StationM7EvaluationResponse {
   generatedAt: string;
   milestone: string;
@@ -930,5 +1004,6 @@ export interface StationM7EvaluationResponse {
   supportRadiusByVariable: Record<string, { innerKm: number; outerKm: number }>;
   variables: Partial<Record<'t2m' | 'wind', StationM7VariableReport>>;
   sparseUnetComparison?: StationM7UnetComparison | null;
+  exploratoryStratifiedT2m?: StationM7StratifiedT2m | null;
   caveats: Record<string, string>;
 }

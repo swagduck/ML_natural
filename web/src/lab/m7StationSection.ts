@@ -72,6 +72,22 @@ export interface M7StationStrings {
   gfsMl2ModelTag: string;
   gfsMl2ScopeNote: string;
   gfsMl2StripNote: string;
+  stratHeading: string;
+  stratBadge: string;
+  stratSummary: (
+    domLabel: string,
+    activeDelta: string,
+    activeDayCi: string,
+    offDelta: string,
+  ) => string;
+  stratV1StrongerNote: string;
+  stratFutureHeading: string;
+  stratFutureOptions: readonly string[];
+  stratColSlice: string;
+  stratRowV1Active: string;
+  stratRowV1Off: string;
+  stratRowCycle: (cyc: string) => string;
+  stratRowValidHour: (vh: string) => string;
 }
 
 export const M7_I18N: Record<NearLocale, M7StationStrings> = {
@@ -146,6 +162,22 @@ export const M7_I18N: Record<NearLocale, M7StationStrings> = {
     gfsMl2ScopeNote:
       '2m temperature corrected on SE Asia land within 300–500 km of training stations (all 4 GFS cycles & 3-hourly valid hours). Wind, clouds, precipitation, and pressure remain unmodified GFS (wind failed the strongest-5% veto).',
     gfsMl2StripNote: 'T2m land 300–500 km · Wind = GFS',
+    stratHeading: 'Exploratory Stratified Check — v2 vs v1 by Validated Domain, Cycle & Valid Hour (S2 Unseen T2m)',
+    stratBadge: 'Exploratory — not part of the pre-registered decision; no product change',
+    stratSummary: (domLabel, activeDelta, activeDayCi, offDelta) =>
+      `On unseen stations (${domLabel}), GFS-ML v2 is closer to station observations than GFS-ML v1 overall mainly because v2 works at all hours where v1 is switched off or attenuated (${offDelta}). Inside v1's validated domain (00Z/12Z valid hours, lead ≥ 12 h), v2 does not beat v1: v2 − v1 is ${activeDelta} (day CI ${activeDayCi}).`,
+    stratV1StrongerNote:
+      'GFS-ML v1 is statistically closer to station observations than v2 even on the wider dual CI at 12Z valid hour (19:00 ICT) in Vietnam (+0.125 [+0.076, +0.191] °C), on the 12Z cycle in Vietnam (+0.072 [+0.045, +0.097] °C), and on 00Z-cycle 12Z valid hour (+0.130 [+0.038, +0.202] °C Box; +0.203 [+0.097, +0.322] °C Vietnam). On 00Z common samples, ECMWF IFS and AIFS remain closer than v2 across the box.',
+    stratFutureHeading: 'Options for a later version (products unchanged here):',
+    stratFutureOptions: [
+      'Valid-hour routing: use v1 (or a blend) at 00Z/12Z leads ≥ 12 h and v2 at all other hours/leads, gated on a fresh holdout window.',
+      'Retrain v2 with a denser init-date stride (e.g., 4-day stride matching v1’s 273 train dates instead of M7’s 55 dates) or ERA5 residual stacking.',
+    ],
+    stratColSlice: 'Stratum (S2 Unseen T2m)',
+    stratRowV1Active: '(a) v1 fully active (00Z/12Z, ≥12h)',
+    stratRowV1Off: '(b) v1 partly/fully off (all other)',
+    stratRowCycle: (c) => `Init cycle ${c}`,
+    stratRowValidHour: (h) => `Valid hour ${h}`,
   },
   vi: {
     sectionTitle: 'Mốc 7 — Kiểm định hiệu chỉnh huấn luyện theo trạm, đa chu kỳ (GFS-ML v2)',
@@ -218,6 +250,22 @@ export const M7_I18N: Record<NearLocale, M7StationStrings> = {
     gfsMl2ScopeNote:
       'Hiệu chỉnh nhiệt độ 2 m trên đất liền Đông Nam Á trong bán kính 300–500 km quanh trạm huấn luyện (cả 4 chu kỳ GFS & bước 3 giờ). Gió, mây, mưa và khí áp giữ nguyên GFS (gió vi phạm phủ quyết top 5% gió mạnh).',
     gfsMl2StripNote: 'T2m đất liền 300–500 km · Gió = GFS',
+    stratHeading: 'Phân tích phân tầng thăm dò — v2 so với v1 theo miền hiệu lực, chu kỳ & giờ hiệu lực (S2 T2m)',
+    stratBadge: 'Phân tích thăm dò — không thuộc cổng quyết định đăng ký trước; không thay đổi sản phẩm',
+    stratSummary: (domLabel, activeDelta, activeDayCi, offDelta) =>
+      `Trên các trạm chưa thấy (${domLabel}), GFS-ML v2 sát quan trắc trạm hơn GFS-ML v1 nhìn chung chủ yếu vì v2 hoạt động ở mọi khung giờ nơi v1 bị tắt hoặc giảm trọng số (${offDelta}). Trong miền đã kiểm định của v1 (giờ hiệu lực 00Z/12Z, hạn ≥ 12 giờ), v2 không vượt v1: chênh lệch v2 − v1 là ${activeDelta} (CI theo ngày ${activeDayCi}).`,
+    stratV1StrongerNote:
+      'GFS-ML v1 sát quan trắc trạm hơn v2 có ý nghĩa thống kê ngay cả theo CI kép rộng hơn tại giờ hiệu lực 12Z (19:00 ICT) ở Việt Nam (+0,125 [+0,076, +0,191] °C), chu kỳ 12Z ở Việt Nam (+0,072 [+0,045, +0,097] °C) và mẫu chung 00Z tại 12Z (+0,130 [+0,038, +0,202] °C toàn vùng; +0,203 [+0,097, +0,322] °C Việt Nam). Trên mẫu chung 00Z, ECMWF IFS và AIFS vẫn sát trạm hơn v2 trên toàn vùng.',
+    stratFutureHeading: 'Hướng cải tiến cho phiên bản sau (giữ nguyên sản phẩm hiện tại):',
+    stratFutureOptions: [
+      'Định tuyến theo giờ hiệu lực: dùng v1 (hoặc pha trộn) tại 00Z/12Z hạn ≥ 12 giờ và v2 ở các giờ/hạn còn lại, kiểm định trên tập giữ lại mới.',
+      'Huấn luyện lại v2 với bước ngày khởi tạo dày hơn (ví dụ bước 4 ngày ~273 ngày giống v1 thay vì 55 ngày) hoặc xếp tầng phần dư trên ERA5.',
+    ],
+    stratColSlice: 'Phân tầng (S2 Trạm chưa thấy)',
+    stratRowV1Active: '(a) v1 hoạt động đủ (00Z/12Z, ≥12h)',
+    stratRowV1Off: '(b) v1 tắt/giảm (mọi giờ & hạn khác)',
+    stratRowCycle: (c) => `Chu kỳ khởi tạo ${c}`,
+    stratRowValidHour: (h) => `Giờ hiệu lực ${h}`,
   },
 };
 
@@ -682,6 +730,86 @@ export function renderM7StationCheckSection(
       ? vrep.diagnostics.perStationS2.filter((r) => r.isVietnam)
       : vrep.diagnostics.perStationS2;
 
+  const strat = state.variable === 't2m' ? report.exploratoryStratifiedT2m : null;
+  let stratifiedHtml = '';
+  if (strat?.byV1Activity?.v1_fully_active && strat.byV1Activity.v1_partly_or_fully_off) {
+    const actSlice = strat.byV1Activity.v1_fully_active[state.domain];
+    const offSlice = strat.byV1Activity.v1_partly_or_fully_off[state.domain];
+    const actCi = actSlice?.pairedBootstrapCIs?.m7_minus_v1;
+    const offCi = offSlice?.pairedBootstrapCIs?.m7_minus_v1;
+    const domDelta =
+      state.domain === 'vietnam'
+        ? strat.v1DomainVerdict?.vietnamDeltaM7MinusV1
+        : strat.v1DomainVerdict?.boxDeltaM7MinusV1;
+
+    const fmtPlainCi = (ci: StationM7DualCi | undefined): string =>
+      ci && ci.point !== null && ci.ci95Low !== null && ci.ci95High !== null
+        ? `${fmtNum(ci.point, 3, true)} [${fmtNum(ci.ci95Low, 3, true)}, ${fmtNum(ci.ci95High, 3, true)}] °C`
+        : '—';
+
+    const dayCiText =
+      domDelta && domDelta.dayCi95Low !== null && domDelta.dayCi95High !== null
+        ? `[${fmtNum(domDelta.dayCi95Low, 3, true)}, ${fmtNum(domDelta.dayCi95High, 3, true)}] °C`
+        : '—';
+
+    const makeStratRow = (
+      label: string,
+      slice: { models: Record<string, { rmse: number | null }>; pairedBootstrapCIs: Record<string, StationM7DualCi> } | undefined,
+      highlight = false,
+    ): string => {
+      if (!slice) return '';
+      return `
+        <tr class="${highlight ? 'tr-row-highlight' : ''}">
+          <td>${escapeHtml(label)}</td>
+          <td>${fmtNum(slice.models.raw_gfs?.rmse)}</td>
+          <td>${fmtNum(slice.models.gfs_ml_v1?.rmse)}</td>
+          <td>${fmtNum(slice.models.m7_lgbm?.rmse)}</td>
+          <td>${fmtDualCi(slice.pairedBootstrapCIs.m7_minus_v1)}</td>
+        </tr>
+      `;
+    };
+
+    const stratRows = [
+      makeStratRow(t.stratRowV1Active, actSlice, true),
+      makeStratRow(t.stratRowV1Off, offSlice, true),
+      ...(['00Z', '06Z', '12Z', '18Z'] as const).map((c) =>
+        makeStratRow(t.stratRowCycle(c), strat.byCycleUtc?.[c]?.[state.domain]),
+      ),
+      ...(['00Z', '06Z', '12Z', '18Z'] as const).map((h) =>
+        makeStratRow(t.stratRowValidHour(h), strat.byValidHourUtc?.[h]?.[state.domain]),
+      ),
+    ].join('');
+
+    stratifiedHtml = `
+      <div class="tr-drift-box m7-stratified-box" data-m7-stratified="1" role="note">
+        <div class="tr-drift-title">${escapeHtml(t.stratHeading)}</div>
+        <p class="lab-caveat"><strong>${escapeHtml(t.stratBadge)}</strong></p>
+        <p class="lab-caveat">${escapeHtml(
+          t.stratSummary(domLabel, fmtPlainCi(actCi), dayCiText, fmtPlainCi(offCi)),
+        )}</p>
+        <p class="lab-caveat">${escapeHtml(t.stratV1StrongerNote)}</p>
+        <div class="tr-table-wrap">
+          <table class="tr-table" aria-label="${escapeHtml(t.stratHeading)}">
+            <thead>
+              <tr>
+                <th>${escapeHtml(t.stratColSlice)}</th>
+                <th>Raw</th>
+                <th>v1</th>
+                <th>v2</th>
+                <th>v2 − v1 (95% CI)</th>
+              </tr>
+            </thead>
+            <tbody>${stratRows}</tbody>
+          </table>
+        </div>
+        <p class="lab-caveat"><strong>${escapeHtml(t.stratFutureHeading)}</strong></p>
+        <ul class="tr-drift-list">
+          ${t.stratFutureOptions.map((opt) => `<li>${escapeHtml(opt)}</li>`).join('')}
+        </ul>
+      </div>
+    `;
+  }
+
   return `
     <section class="training-report-section m7-station-section" id="m7-station-section" aria-label="${escapeHtml(t.sectionTitle)}">
       <div class="tr-header">
@@ -739,6 +867,7 @@ export function renderM7StationCheckSection(
       )}${escapeHtml(t.dualCiFootnote)}</p>
 
       ${commonTableHtml}
+      ${stratifiedHtml}
 
       <div class="lab-charts-grid">
         ${renderM7LstChartSvg(vrep, state.domain, unit, t.lstChartTitle(varLabel, domLabel), t.lstChartCaption)}

@@ -575,12 +575,87 @@ describe('Station Check View (Milestone 6)', () => {
           operational30dCheck: { available: false },
         },
       },
+      exploratoryStratifiedT2m: {
+        exploratory: true,
+        statusNote: 'Exploratory post-hoc check.',
+        generatedAt: '2026-12-02T12:15:00Z',
+        variable: 't2m',
+        scenario: 'S2',
+        bootstrapMethod: 'dual',
+        v1DomainVerdict: {
+          boxInsideV1Domain: 'indistinguishable_ci_includes_zero',
+          vietnamInsideV1Domain: 'indistinguishable_ci_includes_zero',
+          v2BeatsV1InsideV1Domain: false,
+          boxDeltaM7MinusV1: {
+            point: 0.088,
+            ci95Low: -0.004,
+            ci95High: 0.157,
+            dayCi95Low: 0.072,
+            dayCi95High: 0.104,
+            spatialCi95Low: -0.004,
+            spatialCi95High: 0.157,
+            widerSource: 'spatial_blocks',
+          },
+          vietnamDeltaM7MinusV1: {
+            point: 0.191,
+            ci95Low: -0.032,
+            ci95High: 0.221,
+            dayCi95Low: 0.162,
+            dayCi95High: 0.221,
+            spatialCi95Low: -0.032,
+            spatialCi95High: 0.208,
+            widerSource: 'spatial_blocks',
+          },
+          v1CloserWithWiderCiExcludingZeroSlices: [],
+          plainSummary: 'Exploratory summary',
+          futureOptionsIfV1StrongerInDomain: ['Valid-hour routing'],
+        },
+        byV1Activity: {
+          v1_fully_active: {
+            box: {
+              nPairs: 455109,
+              nStations: 406,
+              nDays: 125,
+              models: { raw_gfs: metric, gfs_ml_v1: metric, m7_lgbm: metric },
+              pairedBootstrapCIs: { m7_minus_v1: { ...ci, point: 0.088, ci95Low: -0.004, ci95High: 0.157, excludesZeroBelow: false } },
+            },
+            vietnam: {
+              nPairs: 33082,
+              nStations: 32,
+              nDays: 125,
+              models: { raw_gfs: metric, gfs_ml_v1: metric, m7_lgbm: metric },
+              pairedBootstrapCIs: { m7_minus_v1: { ...ci, point: 0.191, ci95Low: -0.032, ci95High: 0.221, excludesZeroBelow: false } },
+            },
+          },
+          v1_partly_or_fully_off: {
+            box: {
+              nPairs: 944951,
+              nStations: 406,
+              nDays: 125,
+              models: { raw_gfs: metric, gfs_ml_v1: metric, m7_lgbm: metric },
+              pairedBootstrapCIs: { m7_minus_v1: ci },
+            },
+            vietnam: {
+              nPairs: 71099,
+              nStations: 32,
+              nDays: 125,
+              models: { raw_gfs: metric, gfs_ml_v1: metric, m7_lgbm: metric },
+              pairedBootstrapCIs: { m7_minus_v1: ci },
+            },
+          },
+        },
+        byV1Substratum: {},
+        byCycleUtc: {},
+        byValidHourUtc: {},
+      },
       caveats: {},
     };
 
     for (const locale of ['en', 'vi'] as const) {
       const html = renderM7StationCheckSection(mockM7, locale, { variable: 't2m', domain: 'box' });
       expect(html).toContain('m7-station-section');
+      expect(html).toContain('m7-stratified-box');
+      expect(html).toContain(M7_I18N[locale].stratBadge);
       expect(html).toContain(M7_I18N[locale].gateT2mPass);
       expect(html).toContain(M7_I18N[locale].gateWindFail.replace(/&/g, '&amp;'));
       expect(html).toContain('300–500 km');
