@@ -23,6 +23,7 @@ from .cyclone_tracker import run_cyclone_tracker_for_model
 from .cyclone_verify import run_cyclone_verification
 from .models import ModelAdapter, ModelCycle, RunFetchContext, create_model_adapter
 from .models.gfs_ml import run_gfs_ml_pipeline
+from .models.gfs_ml2 import run_gfs_ml2_pipeline
 from .regrid import (
     GRID_METADATA,
     build_sidecar_metadata,
@@ -504,19 +505,28 @@ def run_pipeline(
     migrated = migrate_legacy_gfs_layout(config.output_dir)
 
     target_models = tuple(normalize_model_id(m) for m in (models or config.models))
-    # Always run gfs_ml AFTER gfs so it reads the freshly written GFS run on disk
-    ordered_models = [m for m in target_models if m != "gfs_ml"]
-    if "gfs_ml" in target_models:
-        ordered_models.append("gfs_ml")
+    # Always run post-GFS ML models AFTER gfs so they read the freshly written GFS run on disk
+    post_gfs_models = ("gfs_ml", "gfs_ml2")
+    ordered_models = [m for m in target_models if m not in post_gfs_models]
+    for pm in post_gfs_models:
+        if pm in target_models:
+            ordered_models.append(pm)
 
     results: dict[str, Any] = {}
-    errors: dict[str, str] = {}
+    errors: dict[str, Any] = {}
 
     for model_id in ordered_models:
         try:
             if model_id == "gfs_ml":
                 gfs_res = results.get("gfs")
                 results[model_id] = run_gfs_ml_pipeline(
+                    config,
+                    gfs_run_id=gfs_res["runId"] if isinstance(gfs_res, dict) else None,
+                    skip_db=skip_db,
+                )
+            elif model_id == "gfs_ml2":
+                gfs_res = results.get("gfs")
+                results[model_id] = run_gfs_ml2_pipeline(
                     config,
                     gfs_run_id=gfs_res["runId"] if isinstance(gfs_res, dict) else None,
                     skip_db=skip_db,

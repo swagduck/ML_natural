@@ -230,3 +230,105 @@ def test_nearest_time_matching_within_30min_reused():
     assert float(matched[0]) == pytest.approx(22.5, abs=1e-5)
     assert float(matched[1]) == pytest.approx(30.0, abs=1e-5)
     assert np.isnan(matched[2])
+
+
+def test_gfs_ml2_graceful_degradation_when_weights_missing(tmp_path):
+    from pipeline.config import load_pipeline_config
+    from pipeline.models.gfs_ml2 import run_gfs_ml2_pipeline
+
+    cfg = load_pipeline_config(
+        output_dir=tmp_path / "weather",
+        archive_dir=tmp_path / "archive",
+        models=["gfs", "gfs_ml2"],
+        require_db=False,
+    )
+    res = run_gfs_ml2_pipeline(
+        cfg,
+        skip_db=True,
+        models_dir=tmp_path / "missing_models",
+        static_path=tmp_path / "missing_static.npz",
+    )
+    assert res["model"] == "gfs_ml2"
+    assert res["status"] == "disabled"
+    assert "reason" in res and len(res["reason"]) > 0
+
+
+def test_bundled_m7_evaluation_report_and_model_card_integrity():
+    import json
+    from pathlib import Path
+
+    models_dir = Path(__file__).resolve().parents[1] / "models"
+    eval_p = models_dir / "station_m7_evaluation.json"
+    card_p = models_dir / "m7_model_card.json"
+    assert eval_p.is_file(), "Missing ml/models/station_m7_evaluation.json"
+    assert card_p.is_file(), "Missing ml/models/m7_model_card.json"
+
+    ev = json.loads(eval_p.read_text(encoding="utf-8"))
+    card = json.loads(card_p.read_text(encoding="utf-8"))
+
+    assert ev["gateSummary"]["t2mDecision"] == "INTEGRATE"
+    assert ev["gateSummary"]["windDecision"] == "DO_NOT_INTEGRATE"
+    assert card["passedVariables"] == ["t2m"]
+
+    t2m_model = models_dir / "lgbm_m7_t2m.txt"
+    assert t2m_model.is_file()
+    assert t2m_model.stat().st_size <= 5 * 1024 * 1024  # <= 5 MB repo limit
+    assert not (models_dir / "lgbm_m7_wind.txt").exists()
+
+    # Verify S1/S2 CIs, common-sample IFS/AIFS, diagnostics, and 30d op check exist
+    for var in ("t2m", "wind"):
+        v = ev["variables"][var]
+        assert "m7_minus_raw_gfs" in v["s2"]["box"]["pairedBootstrapCIs"]
+        assert "m7_minus_gfs_ml_v1" in v["s2"]["box"]["pairedBootstrapCIs"]
+        assert "m7_minus_idw_spatial" in v["s2"]["box"]["pairedBootstrapCIs"]
+        assert "ifs" in v["s2"]["box"]["commonSample00Z"]
+        assert "aifs" in v["s2"]["box"]["commonSample00Z"]
+        assert len(v["diagnostics"]["byLocalSolarHour3h"]) == 8
+        assert len(v["diagnostics"]["byDistanceToNearestTrainKm"]) >= 4
+        assert v["operational30dCheck"]["available"] is True
+
+
+def test_gfs_ml2_inference_land_only_support_radius_and_wind_passthrough():
+    pytest.importorskip("lightgbm")
+    from ml.config import GLOBAL_COL_END, GLOBAL_COL_START, GLOBAL_ROW_END, GLOBAL_ROW_START
+    from ml.inference_v2 import StationV2BiasCorrector
+
+    corr = StationV2BiasCorrector()
+    assert corr.passed_vars == {"t2m"}
+
+    rng = np.random.default_rng(77)
+    temp_k = np.full((361, 720), 300.0, dtype=np.float32) + rng.normal(0, 1.0, (361, 720)).astype(np.float32)
+    u10 = rng.normal(1.5, 1.0, (361, 720)).astype(np.float32)
+    v10 = rng.normal(-1.0, 1.0, (361, 720)).astype(np.float32)
+    pres = np.full((361, 720), 101100.0, dtype=np.float32)
+    rh2m = np.full((361, 720), 78.0, dtype=np.float32)
+
+    # Evaluate at 06Z (afternoon 13:00 ICT — where v1 is switched off, v2 must be active!)
+    out = corr.apply_to_global_gfs(
+        temp_k=temp_k,
+        u10=u10,
+        v10=v10,
+        pressure_pa=pres,
+        lead_hour=18,
+        valid_time_utc=datetime(2025, 7, 15, 6, 0, tzinfo=timezone.utc),
+        rh2m_pct=rh2m,
+    )
+    # Wind failed gate -> must be bit-for-bit identical everywhere
+    np.testing.assert_array_equal(out["u10"], u10)
+    np.testing.assert_array_equal(out["v10"], v10)
+
+    # Outside regional box -> bit-for-bit identical
+    diff_t = out["temp_k"] - temp_k
+    outside = np.ones((361, 720), dtype=bool)
+    outside[GLOBAL_ROW_START:GLOBAL_ROW_END, GLOBAL_COL_START:GLOBAL_COL_END] = False
+    assert float(np.max(np.abs(diff_t[outside]))) == 0.0
+
+    # Inside regional box: ocean pixels (land_fraction <= 0.2) -> strictly 0.0 delta!
+    box_diff = diff_t[GLOBAL_ROW_START:GLOBAL_ROW_END, GLOBAL_COL_START:GLOBAL_COL_END]
+    ocean_mask = corr.lsm <= 0.2
+    assert float(np.max(np.abs(box_diff[ocean_mask]))) == 0.0
+
+    # Inside inland Vietnam/Indochina at 06Z (13:00 ICT) -> non-zero active correction!
+    inland_core = (corr.lsm >= 0.8) & (corr.support_weights["t2m"] >= 0.9) & (corr.feather_mask >= 0.9)
+    assert float(np.max(np.abs(box_diff[inland_core]))) > 0.1
+
