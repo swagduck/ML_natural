@@ -647,11 +647,11 @@ export function renderM7StationCheckSection(
           <div class="tr-drift-title">${escapeHtml(t.op30dHeading)}</div>
           <p class="lab-caveat">${escapeHtml(op.window ?? '')}</p>
           <ul class="tr-drift-list">
-            <li><strong>${escapeHtml(t.domBox)}:</strong> Raw ${fmtNum(op.box.raw_gfs.rmse)} → v1 ${fmtNum(op.box.gfs_ml_v1.rmse)} → <strong>M7 ${fmtNum(op.box.m7_lgbm.rmse)} ${escapeHtml(unit)}</strong> (${fmtDualCi(op.box.m7MinusRawCi)})</li>
-            <li><strong>${escapeHtml(t.domVietnam)}:</strong> Raw ${fmtNum(op.vietnam.raw_gfs.rmse)} → v1 ${fmtNum(op.vietnam.gfs_ml_v1.rmse)} → <strong>M7 ${fmtNum(op.vietnam.m7_lgbm.rmse)} ${escapeHtml(unit)}</strong> (${fmtDualCi(op.vietnam.m7MinusRawCi)})</li>
+            <li><strong>${escapeHtml(t.domBox)}:</strong> Raw ${fmtNum(op.box.raw_gfs.rmse)} → v1 ${fmtNum(op.box.gfs_ml_v1.rmse)} → <strong>M7 ${fmtNum(op.box.m7_lgbm.rmse)} ${escapeHtml(unit)}</strong> · Δ ${fmtDualCi(op.box.m7MinusRawCi)}</li>
+            <li><strong>${escapeHtml(t.domVietnam)}:</strong> Raw ${fmtNum(op.vietnam.raw_gfs.rmse)} → v1 ${fmtNum(op.vietnam.gfs_ml_v1.rmse)} → <strong>M7 ${fmtNum(op.vietnam.m7_lgbm.rmse)} ${escapeHtml(unit)}</strong> · Δ ${fmtDualCi(op.vietnam.m7MinusRawCi)}</li>
             ${
               op.threeHourlyFramesOnly
-                ? `<li><strong>03/09/15/21Z (3h):</strong> Raw ${fmtNum(op.threeHourlyFramesOnly.raw_gfs.rmse)} → v1 ${fmtNum(op.threeHourlyFramesOnly.gfs_ml_v1.rmse)} → <strong>M7 ${fmtNum(op.threeHourlyFramesOnly.m7_lgbm.rmse)} ${escapeHtml(unit)}</strong> (${fmtDualCi(op.threeHourlyFramesOnly.m7MinusRawCi)})</li>`
+                ? `<li><strong>03/09/15/21Z (3h):</strong> Raw ${fmtNum(op.threeHourlyFramesOnly.raw_gfs.rmse)} → v1 ${fmtNum(op.threeHourlyFramesOnly.gfs_ml_v1.rmse)} → <strong>M7 ${fmtNum(op.threeHourlyFramesOnly.m7_lgbm.rmse)} ${escapeHtml(unit)}</strong> · Δ ${fmtDualCi(op.threeHourlyFramesOnly.m7MinusRawCi)}</li>`
                 : ''
             }
           </ul>
