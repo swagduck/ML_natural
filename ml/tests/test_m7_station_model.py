@@ -287,6 +287,16 @@ def test_bundled_m7_evaluation_report_and_model_card_integrity():
         assert len(v["diagnostics"]["byDistanceToNearestTrainKm"]) >= 4
         assert v["operational30dCheck"]["available"] is True
 
+    # Verify exploratory stratified S2 T2m analysis block is populated and labeled exploratory
+    strat = ev.get("exploratoryStratifiedT2m")
+    assert isinstance(strat, dict)
+    assert strat["exploratory"] is True
+    assert strat["v1DomainVerdict"]["v2BeatsV1InsideV1Domain"] is False
+    assert set(strat["byV1Activity"].keys()) == {"v1_fully_active", "v1_partly_or_fully_off"}
+    assert set(strat["byCycleUtc"].keys()) == {"00Z", "06Z", "12Z", "18Z"}
+    assert set(strat["byValidHourUtc"].keys()) == {"00Z", "03Z", "06Z", "09Z", "12Z", "15Z", "18Z", "21Z"}
+    assert strat["byV1Activity"]["v1_fully_active"]["box"]["commonSampleIfsAifs"]["nPairs"] > 0
+
 
 def test_gfs_ml2_inference_land_only_support_radius_and_wind_passthrough():
     pytest.importorskip("lightgbm")
