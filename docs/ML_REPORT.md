@@ -272,11 +272,130 @@ To earn **`INTEGRATE`** (`gfs_ml2`) for a variable, the M7 model must pass **ALL
 
 If a variable fails any gate or veto criterion, it is **not** integrated into `gfs_ml2` (and keeps unmodified GFS if the other variable integrates); all outcomes are reported honestly regardless of result. Even if wind passes, station-trained wind remains labeled **"station-like (sheltered) wind, not for storm hazard communication"**.
 
+### 9.4 Multi-Cycle Dataset, Wider Station Network & Spatial Blocks
+- **GFS multi-cycle crops (`ml/data/gfs_multicycle/`, gitignored):** `6,832` compressed `float16` regional crops (`0–30°N, 90–130°E`, `0.5°`, `61×81` grid; `6,560` core 5-variable crops `t2m_c, u10, v10, mslp_hpa, rh2m_pct` + `272` optional-variable ablation crops), **`228.17 MB`** on disk (`< 5%` of the 5 GB cap), **`0` missing, `0` errors**.
+  - Schedule: all four GFS cycles (`00/06/12/18Z`), 7 core leads (`0, 6, 12, 24, 48, 72, 120h`) plus 3-hourly leads (`3, 9, 15, 21h`) on 25% of dates (and 8 leads `0, 3, 6, 9, 12, 18, 24, 48h` on the operational 30-day check).
+  - Cumulative network download: **`8.01 GB`** (`8,014.5 MB`) over **`104.0 min`** (`1.73 h`) across train+val (`47.1 min`), optional-variable ablation (`12.0 min`), RH 2m backfill (`14.2 min`), and test+op30d (`30.7 min`), plus `~14.3 min` to fetch 26 extra 2022–2024 GHCNh station histories.
+- **Station sets (`ml/data/stations/station_catalog_m7.json`, `469` total stations):**
+  - **Locked M6 evaluation set:** `406` T2m stations (`32` Vietnam: `15` North, `8` Central, `9` South) and `369` Wind stations (`7` Vietnam ICAO airports: `2` North, `2` Central, `3` South).
+  - **Wider M7 training set (`≥ 40%` valid at 3-hourly slots in 2022–2024):** **`437` T2m stations** (`32` Vietnam) and **`440` Wind stations** (**`32` Vietnam**: `15` North, `8` Central, `9` South). Top countries in training: Thailand (`103`), China (`98`), Philippines (`47` T2m / `49` Wind), Myanmar/Burma (`36`), Vietnam (`32`), Malaysia (`27`), Bangladesh (`19`), Japan (`19`), Indonesia (`16`), Laos (`15`), India (`12`).
+- **Sample tables (`ml/data/m7_samples/`, gitignored):**
+  - Train (`2022-01-01..2024-12-24`, stride `20d`, `55` dates, `1,764` crops): **`702,478` rows** (`685,267` valid T2m / `688,231` valid Wind).
+  - Validation (`2025-01-01..2025-06-22`, stride `12d`, `15` dates, `484` crops): **`195,642` rows**.
+  - Test (`2025-07-01..2026-11-09`, all `125` locked M6 dates, `4,012` crops): **`1,476,737` rows** (`1,400,060` valid S2 T2m pairs / `1,229,718` valid S2 Wind pairs).
+  - Operational-like 30-day check (`2026-10-30..2026-11-27`, stride `3d`, `10` dates, `320` crops): **`79,889` rows**.
+- **`K = 5` Geographic Spatial Blocks (`100 km` Exclusion Buffer Enforced):**
+
+| Block | Centroid (`lat, lon`) | Total Stations | M6 T2m / Wind | Vietnam T2m / Wind | Stations Buffered Out (`<100 km`) | Min Train-to-Test Distance |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `0` | `24.19°N, 95.48°E` | `99` | `68` / `66` | `0` / `0` | `1` | `110.9 km` |
+| `1` | `6.32°N, 101.80°E` | `74` | `62` / `57` | `7` / `2` | `3` | `155.5 km` |
+| `2` | `17.12°N, 102.97°E` | `148` | `140` / `111` | `24` / `5` | `5` | `110.9 km` |
+| `3` | `25.59°N, 118.08°E` | `89` | `84` / `83` | `0` / `0` | `1` | `101.6 km` |
+| `4` | `10.78°N, 121.66°E` | `59` | `52` / `52` | `1` / `0` | `0` | `101.6 km` |
+
+- **Train/Serve Feature & Target Consistency (`ml/station_v2_features.py`):**
+  - Every input feature exists at every `0.5°` grid cell (`21` core grid-cell features: GFS `t2m, u10, v10, wind_speed, mslp`, `3×3` neighborhood mean/std of `t2m, wind, mslp`, `lead_hour`, `sin/cos(local solar time)`, `sin/cos(day of year)`, `lat`, `lon`, `cell_elevation_m`, `land_fraction`, `dist_to_coast_km`, plus `gfs_rh2m_pct` for T2m). A runtime guardrail (`assert_no_station_specific_features`) forbids station IDs, station climatologies, or station elevation differences.
+  - **Elevation consistency:** During training, `y_t2m = obs − (gfs_at_station − 6.5 K/km × (station_elev − cell_elev))`, which aligns each station observation to the `0.5°` grid-cell elevation. At map inference time, the predicted correction is added directly to plain grid-cell `gfs_t2m` with zero elevation adjustment.
+
+### 9.5 Validation-Only Feature Ablations & Hyperparameter Selection (Zero Test Touches)
+All feature and hyperparameter decisions were frozen strictly on `2022–2024` train → `2025-H1` validation before any test-split download or evaluation:
+- **Step 4 — `cycle_hour` ablation:** Adding `sin/cos(cycle_hour)` changed validation RMSE by `-0.0012 °C` (`-0.0030 °C` spatial val) for T2m and `+0.0004 m/s` (`0.0000` spatial val) for Wind → **dropped** for both variables.
+- **Step 2 — Optional GFS variables (`TCDC`, `RH 2m`, `TMP 850`, `Wind 850`):**
+  - **10m Wind (`2025-H1` val):** Core `1.2114 m/s`; `+TCDC` `1.2120`, `+RH 2m` `1.2140`, `+T850` `1.2146`, `+Wind850` `1.2146`, `+all 4` `1.2128` → **all 4 dropped** (`21` features).
+  - **2m Temperature (`2025-H1` 5-fold unseen-station S2 spatial val):** Core `1.8901 °C`; `+TCDC` `1.8917 °C` (`+0.0016`, worse); **`+RH 2m` `1.8507 °C` (`-0.0394 °C`)**; `+T850` `1.8988 °C` (`+0.0087`, worse) → **kept `RH 2m` only for T2m** (`22` features; later became the #1 feature by gain at `14.42%`).
+- **Frozen LightGBM hyperparameters (5-fold spatial CV on `2025-H1` val):**
+  - **`t2m` (`deep_regularized`, spatial val `1.8984 °C` vs `balanced_63` `1.9017` / `compact_reg` `1.9083`):** Huber loss (`alpha=2.0`), `num_leaves=63`, `max_depth=8`, `min_child_samples=350`, `learning_rate=0.04`, `colsample_bytree=0.7`, `subsample=0.75`, `reg_alpha=2.0`, `reg_lambda=10.0`, `550` rounds.
+  - **`wind` (`balanced_63`, spatial val `1.6900 m/s` vs `deep_regularized` `1.6905` / `compact_reg` `1.6920`):** Huber loss (`alpha=1.5`), `num_leaves=63`, `max_depth=8`, `min_child_samples=200`, `learning_rate=0.045`, `colsample_bytree=0.8`, `subsample=0.8`, `reg_alpha=0.5`, `reg_lambda=4.0`, `550` rounds.
+- **Compute & memory footprint (`ml/train_eval_m7.py --mode eval-all`):** Peak RSS **`1,106.4 MB`** (`< 50%` of free RAM); total evaluation runtime `162.7 s` (`T2m`: S1 `21.6 s`, S2 5-fold `52.4 s`; `Wind`: S1 `17.0 s`, S2 5-fold `52.4 s`).
+
+### 9.6 Main Test-Period Results (`125` Dates, All 4 GFS Cycles, Dual-Bootstrap 95% CIs)
+Every ΔRMSE confidence interval below is the **wider** of 2,000-replicate paired day-level and spatial-block bootstraps (`RMSE(M7) − RMSE(Ref)`; negative = closer to station observations for M7):
+
+#### 2m Temperature (Elevation-Adjusted, `°C`) — Gate Outcome: `INTEGRATE` (`gfs_ml2`)
+
+| Scenario & Domain | Stations / Pairs | Raw GFS | GFS-ML v1 | Sta-Cal (S1) / IDW 5-NN (S2) | **M7 LightGBM** | `M7 − Raw GFS` (Wider 95% CI) | `M7 − v1` (Wider 95% CI) | `M7 − Baseline` (Wider 95% CI) |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **S1 Known — SE Asia Box** | `403` / `1,391,919` | `2.170` | `2.013` | `1.658` | **`1.509`** | `-0.660` `[-0.795, -0.485]` | `-0.504` `[-0.586, -0.400]` | `-0.149` `[-0.175, -0.104]` |
+| **S1 Known — Vietnam** | `32` / `104,181` | `1.945` | `1.804` | `1.521` | **`1.422`** | `-0.523` `[-0.731, -0.492]` | `-0.382` `[-0.737, -0.354]` | `-0.099` `[-0.115, -0.017]` |
+| **S2 Unseen (Primary) — Box** | `406` / `1,400,060` | `2.170` | `2.014` | `2.015` | **`1.820`** | **`-0.350`** `[-0.395, -0.283]` | **`-0.194`** `[-0.222, -0.166]` | **`-0.195`** `[-0.242, -0.140]` |
+| **S2 Unseen (Primary) — Vietnam** | `32` / `104,181` | `1.945` | `1.804` | `1.885` | **`1.692`** | **`-0.253`** `[-0.643, -0.214]` | **`-0.112`** `[-0.648, -0.069]` | **`-0.193`** `[-0.543, -0.155]` |
+
+- **Common-sample `00Z` subset (`leads 12–120h`, where ECMWF IFS / AIFS / ERA5 exist):**
+  - **S2 Unseen — Box (`227,590` pairs):** Raw GFS `1.875`, GFS-ML v1 `1.631`, M7 `1.673`, ECMWF IFS `1.608` (`M7 − IFS = +0.064 [+0.031, +0.089]`), ECMWF AIFS `1.491` (`+0.181 [+0.079, +0.277]`), ERA5 ref `1.408` (`+0.264 [+0.164, +0.351]`).
+  - **S2 Unseen — Vietnam (`16,782` pairs):** Raw GFS `1.582`, GFS-ML v1 `1.338`, M7 `1.514`, ECMWF IFS `1.443` (`M7 − IFS = +0.071 [-0.151, +0.131]`, n.s.), ECMWF AIFS `1.190` (`+0.323 [+0.009, +0.364]`), ERA5 ref `1.123` (`+0.390 [-0.106, +0.427]`).
+  - **S1 Known — Box (`226,001` pairs):** M7 `1.337` vs IFS `1.609` (`-0.273 [-0.392, -0.190]`), AIFS `1.490` (`-0.153 [-0.210, -0.086]`); **S1 Known — Vietnam (`16,782` pairs):** M7 `1.234` vs IFS `1.443` (`-0.209 [-0.364, -0.171]`), AIFS `1.190` (`+0.044 [-0.026, +0.075]`).
+  - **Strict wording:** On unseen stations (`S2`, the realistic map-grid scenario) at `00Z`, ECMWF IFS and ECMWF AIFS have lower station T2m RMSE than M7 across the box (and AIFS is lower in Vietnam). We therefore **never** claim `GFS-ML v2` is better or more accurate than ECMWF IFS or AIFS; its proven gain is being **closer to station observations than raw GFS, `GFS-ML v1`, and IDW spatial transfer across all 4 cycles and unseen stations**. Notice also why `GFS-ML v1` (`1.631`) slightly edges M7 (`1.673`) specifically on the `00Z/12Z` valid-time subset of unseen stations while M7 decisively beats `v1` across the full diurnal cycle (`1.820` vs `2.014 °C`): `v1` is switched off at `06Z`/`18Z`, whereas M7 corrects all 24 local solar hours, especially peak afternoon heat (`-0.530 °C`).
+
+#### 10m Wind Speed (`m/s`) — Gate Outcome: `DO_NOT_INTEGRATE`
+
+| Scenario & Domain | Stations / Pairs | Raw GFS | GFS-ML v1 | Sta-Cal (S1) / IDW 5-NN (S2) | **M7 LightGBM** | `M7 − Raw GFS` (Wider 95% CI) | `M7 − v1` (Wider 95% CI) | `M7 − Baseline` (Wider 95% CI) |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **S1 Known — SE Asia Box** | `368` / `1,227,992` | `2.292` | `2.173` | `1.477` | `1.228` | `-1.064` `[-1.204, -0.948]` | `-0.945` `[-1.071, -0.861]` | `-0.250` `[-0.313, -0.209]` |
+| **S1 Known — Vietnam** | `7` / `27,773` | `1.812` | `1.753` | `1.434` | `1.360` | `-0.452` `[-0.528, -0.385]` | `-0.393` `[-0.462, -0.322]` | `-0.074` `[-0.114, -0.009]` |
+| **S2 Unseen (Primary) — Box** | `369` / `1,229,718` | `2.291` | `2.172` | `1.937` | `1.729` | `-0.562` `[-0.823, -0.226]` | `-0.444` `[-0.660, -0.162]` | `-0.209` `[-0.340, -0.059]` |
+| **S2 Unseen (Primary) — Vietnam** | `7` / `27,773` | `1.812` | `1.753` | `1.793` | `1.662` | `-0.150` `[-0.217, -0.048]` | `-0.091` **`[-0.164, +0.096]`** *(FAIL)* | `-0.132` `[-0.181, -0.017]` |
+
+- **Common-sample `00Z` S2 Wind:** Box (`197,547` pairs): Raw `2.275`, v1 `2.045`, M7 `1.670`, IFS `2.033` (`-0.363 [-0.648, -0.089]`), AIFS `1.891` (`-0.220 [-0.515, +0.017]`), ERA5 ref `1.996`. Vietnam (`4,329` pairs): Raw `1.806`, v1 `1.680`, M7 `1.500`, IFS `1.629` (`-0.129 [-0.228, +0.141]`), AIFS `1.500` (`+0.001 [-0.086, +0.232]`), ERA5 ref `1.598`. Because all gridded products sit above sheltered anemometers while M7 learns negative sheltering offsets, M7's apparent wind RMSE drop is driven by damping winds downward — which directly causes the severe high-wind veto failure below.
+
+### 9.7 Strict Gate & Veto Summary
+
+| Gate / Veto Criterion (S2 Unseen Stations) | 2m Temperature (`t2m`) | 10m Wind (`wind`) |
+| --- | :---: | :---: |
+| Beat Raw GFS — Box & Vietnam (wider 95% CI `< 0`) | **PASS** (`-0.350`, `-0.253 °C`) | PASS (`-0.562`, `-0.150 m/s`) |
+| Beat `GFS-ML v1` — Box & Vietnam (wider 95% CI `< 0`) | **PASS** (`-0.194`, `-0.112 °C`) | **FAIL** (VN CI `[-0.164, +0.096]` includes `0`) |
+| Beat IDW 5-NN — Box & Vietnam (wider 95% CI `< 0`) | **PASS** (`-0.195`, `-0.193 °C`) | PASS (`-0.209`, `-0.132 m/s`) |
+| Veto 1 — No diurnal degradation in 4 LST buckets (Box & VN) | **PASS** (0 buckets degraded) | **FAIL** (VN `12–18` LST `+0.100 [+0.040, +0.161]`) |
+| Veto 2 — Afternoon (`12–16` LST) & Hottest 5% obs | **PASS** (Box `2.660→2.130`, `2.866→2.260`; VN `2.570→2.135`, `2.802→2.267 °C`) | **FAIL** (VN `12–16` LST `1.784→1.886 m/s`, `+0.102`) |
+| Veto 3 — Strongest 5% observed winds | *N/A* | **FAIL** (Box `3.879→5.046` **`+1.167 m/s`**; VN `2.347→4.245` **`+1.898 m/s`**) |
+| **Final Pre-Registered Decision** | **`INTEGRATE`** (`ml/models/lgbm_m7_t2m.txt`, `3.10 MB`) | **`DO_NOT_INTEGRATE`** (unmodified GFS wind kept) |
+
+### 9.8 Diagnostics, Spatial Support Radius & Feature Importance (`S2` Unseen T2m)
+- **Diurnal cycle (3-hourly Local Solar Time, S2 Box / Vietnam):** M7 delivers its largest gains during daytime/afternoon hours where `GFS-ML v1` is switched off — Box `12–15` LST: Raw `2.660` / v1 `2.660` → **M7 `2.119 °C`** (`-0.541 °C`); Box `09–12` LST: `2.263` → **`1.820 °C`**; Box `00–03` LST: `1.776` → **`1.554 °C`**; Vietnam `12–15` LST: Raw `2.568` / v1 `2.568` → **M7 `2.127 °C`** (`-0.441 °C`).
+- **Lead time (`0..120h`, S2 Box):** M7 beats Raw GFS and `v1` at every single lead including 3-hourly steps (`0h`: `2.022 → 1.732 °C`; `3h`: `2.025 → 1.735`; `6h`: `2.053 → 1.750`; `9h`: `2.090 → 1.766`; `12h`: `2.089 → 1.772`; `24h`: `2.142 → 1.799`; `48h`: `2.240 → 1.846`; `72h`: `2.302 → 1.889`; `120h`: `2.389 → 1.985 °C`).
+- **Seasons, Vietnam regions & land vs coast (S2 T2m):**
+  - Seasons (Box Raw → M7): `DJF` `2.187 → 1.947`, `MAM` `2.321 → 1.969`, `JJA` `2.168 → 1.758`, `SON` `2.065 → 1.701 °C`.
+  - Vietnam regions (Raw / v1 → M7): North (`15` st) `2.032 / 1.891 → 1.719 °C`, Central (`8` st) `1.792 / 1.670 → 1.754 °C`, South (`9` st) `1.929 / 1.771 → 1.584 °C`.
+  - Land vs coast (Box): Inland (`233` st) `2.403 → 1.985 °C`; Coastal/island (`173` st) `1.822 → 1.579 °C`.
+- **Error vs distance to nearest training station (deriving the `300–500 km` support radius):**
+
+| Distance to Nearest Train Station (S2) | Held-Out Stations | Raw GFS RMSE (`°C`) | IDW 5-NN RMSE (`°C`) | **M7 LightGBM RMSE (`°C`)** | `M7 − Raw GFS` (`°C`) |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| `100–150 km` | `9` | `2.201` | `1.831` | **`1.780`** | `-0.421` |
+| `150–225 km` | `29` | `2.327` | `2.101` | **`1.902`** | `-0.426` |
+| `225–325 km` | `56` | `2.214` | `1.988` | **`1.814`** | `-0.399` |
+| `325–475 km` | `85` | `2.196` | `2.070` | **`1.846`** | `-0.350` |
+| `475+ km` | `227` | `2.128` | `1.995` | **`1.802`** | `-0.326` |
+
+  Because skill peaks inside `~300 km` and remains positive out to `500 km` while open ocean has zero training stations, `gfs_ml2` inference (`ml/inference_v2.py`) applies the T2m correction **strictly over land** (`land_fraction` raised-cosine ramp `0.2..0.5`), multiplied by a **`300–500 km` raised-cosine station support-radius weight** (`1.0` inside `300 km`, smoothly tapering to `0.0` beyond `500 km` from the `437` training stations) and the `5°` SE Asia border feather.
+- **Top-8 feature importances (T2m gain share):** `gfs_rh2m_pct` (`14.42%`), `sin_lst` (`12.25%`), `cos_lst` (`9.99%`), `lat` (`8.33%`), `lon` (`7.25%`), `dist_to_coast_km` (`7.16%`), `land_fraction` (`6.70%`), `gfs_t2m_c` (`6.67%`).
+
+### 9.9 Optional Part C — Sparse-Supervision GPU U-Net Comparison (`ml/train_unet_m7.py`)
+To test whether a 2D convolutional grid model trained directly on sparse station supervision outperforms tabular LightGBM on spatial transfer, we trained a 3-level U-Net (`base_ch=24`, PyTorch AMP `float16` on RTX 3050 `4 GB` VRAM) with differentiable `F.grid_sample` masked Huber loss strictly at observed training station pixels across the exact same `K = 5` (`100 km` buffer) spatial folds (`peakVRAM = 483.3 MB`, `peakRSS = 2,499.1 MB`, `426.4 s` total across 5 folds):
+
+| Variable & Domain (S2 Unseen) | Raw GFS | **M7 LightGBM** | Sparse-Supervision U-Net | `U-Net − Raw GFS` (Wider 95% CI) | Better than LightGBM? |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| **T2m — SE Asia Box** (`°C`) | `2.170` | **`1.820`** | `1.934` | `-0.236` `[-0.333, -0.092]` | No (`+0.114 °C` worse) |
+| **T2m — Vietnam** (`°C`) | `1.945` | **`1.692`** | `1.712` | `-0.232` `[-0.499, -0.207]` | No (`+0.021 °C` worse) |
+| **Wind — SE Asia Box** (`m/s`) | `2.291` | **`1.729`** | `1.730` | `-0.561` `[-0.764, -0.304]` | No (`+0.001 m/s` worse) |
+| **Wind — Vietnam** (`m/s`) | `1.812` | **`1.662`** | `1.957` | **`+0.145`** `[+0.063, +0.343]` *(worse than Raw)* | No (`+0.295 m/s` worse) |
+
+**Decision:** LightGBM outperformed the sparse-supervision U-Net in every variable and domain while using less memory and CPU-only inference (`3.10 MB`), so LightGBM is retained for `gfs_ml2`.
+
+### 9.10 Operational-Like 30-Day Check (`2026-10-30` – `2026-11-28`, All 4 Cycles + 3-Hourly Frames)
+Evaluating the full production `lgbm_m7_t2m.txt` model on `10` recent dates (`320` multi-cycle GFS crops covering all `8` valid hours `00/03/06/09/12/15/18/21Z`, `79,889` station pairs) — simulating real live playback including 3-hourly frames:
+- **2m Temperature (`gfs_ml2`):**
+  - **SE Asia Box:** Raw GFS `1.950` / `GFS-ML v1` `1.836` → **`GFS-ML v2` `1.476 °C`** (`-0.474 °C`, wider 95% CI `[-0.646, -0.232]`).
+  - **Vietnam:** Raw GFS `1.878` / `GFS-ML v1` `1.718` → **`GFS-ML v2` `1.396 °C`** (`-0.483 °C`, wider 95% CI `[-0.822, -0.391]`).
+  - **3-hourly valid hours only (`03/09/15/21Z`):** Raw `1.938` / `v1` `1.833` → **`v2` `1.510 °C`** (`-0.429 °C`, CI `[-0.560, -0.216]`).
+  - **Valid-hour sweep (`00Z` through `21Z`):** **Zero degradations across all 8 valid hours** — notably at `06Z` (`2.272 → 1.775 °C`) and `18Z` (`1.602 → 1.191 °C`), where `GFS-ML v1` is switched off by design.
+- **1° Pipeline Archive Reference (`56` runs, `00Z/12Z` only):** Confirms live archived `GFS-ML v1` stayed consistent with M6 (`T2m` Box `2.114 → 1.796 °C`, `n=102,625`; `Wind` Box `2.042 → 1.928 m/s`, `n=56,882`).
+
 ---
 
 ## 10. What Remains Unproven & Next Steps
 
-1. **Daily max/min temperature (`06Z`/`18Z` switched off by design):** Because `GFS-ML` was trained only on `00Z`/`12Z` valid times (`07:00`/`19:00` ICT) and is switched off around `06Z`/`18Z` (`13:00`/`01:00` ICT) by design, diurnal extremes remain uncorrected. Training on 6-hourly cycles/valid times (`00Z/06Z/12Z/18Z`) is the clear next upgrade.
-2. **Vietnam surface wind network (`7` airports only) & storm-hazard boundary:** Vietnam wind verification rests on only `7` ICAO airports (WMO SYNOP wind paused after March 2026), `GFS-ML` increases error on moderate-strong `≥ 5.1 m/s` winds at those 7 airports, and station-like wind is systematically lower than open-exposure wind — so `GFS-ML` wind must **not** be used for storm hazard communication.
-3. **ERA5 non-independence & GFS v17:** ERA5 assimilates surface observations (so it is not an independent reference) and smooths intense vortices; retraining will be required after NOAA deploys GFS v17.
-4. **Per-station bias vs grid targets:** At known weather stations, a simple per-station bias subtraction (`Station-Cal GFS`) beat `GFS-ML` because ERA5 grid targets carry systematic offsets relative to point sensors. Combining grid forecasts with direct station calibration (such as Part C for temperature) is required to beat station-bias baselines.
+1. **Open-ocean temperature & station support boundary:** `GFS-ML v2` resolves the M6 diurnal `06Z`/`18Z` gap for land 2m temperature within `300–500 km` of SE Asia training stations, but has **no marine buoy/ship training coverage** and therefore deliberately tapers to unmodified raw GFS over ocean cells (`land_fraction < 0.2`) and beyond `500 km`.
+2. **Surface wind & storm-hazard boundary (`wind` NOT integrated in `gfs_ml2`):** M7 confirmed that training directly on sheltered surface anemometers severely degrades the strongest 5% of observed winds (`+1.167 m/s` Box / `+1.898 m/s` Vietnam) and failed the Vietnam spatial gate (`7` ICAO airports only). `GFS-ML v2` keeps unmodified GFS wind, and neither `GFS-ML v1` nor station-trained wind should ever be used for storm hazard communication.
+3. **`06Z`/`18Z` ECMWF IFS/AIFS overlap:** Our local ECMWF test archive covers `00Z` cycles only, so paired comparisons against IFS and AIFS at `06Z`/`18Z` init cycles remain unmeasured.
+4. **ERA5 non-independence & future GFS v17:** Both `GFS-ML v1` and `GFS-ML v2` were trained on NOAA GFS v16-era data (`2022–2024`). Retraining and re-gating will be required once NOAA transitions operationally to GFS v17 (planned, date unconfirmed).

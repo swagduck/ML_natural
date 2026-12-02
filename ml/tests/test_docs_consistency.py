@@ -9,7 +9,15 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 README_PATH = REPO_ROOT / "README.md"
 STATION_REPORT_PATH = REPO_ROOT / "ml" / "models" / "station_evaluation.json"
+STATION_M7_REPORT_PATH = REPO_ROOT / "ml" / "models" / "station_m7_evaluation.json"
 ERA5_REPORT_PATH = REPO_ROOT / "ml" / "models" / "evaluation_report.json"
+
+M7_MODEL_KEY_BY_ROW_PREFIX: list[tuple[str, str]] = [
+    ("raw gfs", "raw_gfs"),
+    ("gfs-ml v1", "gfs_ml_v1"),
+    ("idw 5-nn", "idw_spatial"),
+    ("gfs-ml v2", "m7_lgbm"),
+]
 
 MODEL_KEY_BY_ROW_PREFIX: list[tuple[str, str]] = [
     ("raw gfs", "raw_gfs"),
@@ -98,6 +106,58 @@ def test_readme_station_results_table_matches_json_reports():
             )
 
     assert seen_models == {k for _, k in MODEL_KEY_BY_ROW_PREFIX}
+
+
+def test_readme_m7_station_results_table_matches_json():
+    """Parses <!-- M7_RESULTS:START -->..<!-- M7_RESULTS:END --> in README.md and verifies against M7 JSON."""
+    readme = README_PATH.read_text(encoding="utf-8")
+    m = re.search(
+        r"<!--\s*M7_RESULTS:START\s*-->(.*?)<!--\s*M7_RESULTS:END\s*-->",
+        readme,
+        flags=re.DOTALL,
+    )
+    assert m is not None, "README.md must contain <!-- M7_RESULTS:START --> and <!-- M7_RESULTS:END --> markers"
+
+    block_lines = [ln.strip() for ln in m.group(1).strip().splitlines() if ln.strip().startswith("|")]
+    assert len(block_lines) >= 6, f"Expected header + separator + 4 M7 model rows, got {len(block_lines)}"
+
+    m7 = json.loads(STATION_M7_REPORT_PATH.read_text(encoding="utf-8"))
+    sc = m7["stationCounts"]
+    header_line = block_lines[0]
+    assert f"({sc['m6EvalT2mBox']} st" in header_line
+    assert f"({sc['m6EvalT2mVietnam']} st" in header_line
+    assert f"({sc['m6EvalWindBox']} st" in header_line
+    assert f"({sc['m6EvalWindVietnam']} airports" in header_line
+
+    seen_models: set[str] = set()
+    for row in block_lines[2:]:
+        cells = [c.strip() for c in row.strip("|").split("|")]
+        assert len(cells) == 6, f"Expected 6 columns in README M7_RESULTS row: {row}"
+        label_clean = _strip_md(cells[0]).lower()
+        model_key = next(
+            (key for prefix, key in M7_MODEL_KEY_BY_ROW_PREFIX if label_clean.startswith(prefix)),
+            None,
+        )
+        assert model_key is not None, f"Unrecognized M7 model row in README: {cells[0]!r}"
+        seen_models.add(model_key)
+
+        expected = (
+            m7["variables"]["t2m"]["s2"]["box"]["models"][model_key]["rmse"],
+            m7["variables"]["t2m"]["s2"]["vietnam"]["models"][model_key]["rmse"],
+            m7["variables"]["wind"]["s2"]["box"]["models"][model_key]["rmse"],
+            m7["variables"]["wind"]["s2"]["vietnam"]["models"][model_key]["rmse"],
+        )
+        actual = tuple(_extract_number(c) for c in cells[1:5])
+        for col_name, exp_v, act_v in zip(
+            ("t2m_s2_box", "t2m_s2_vietnam", "wind_s2_box", "wind_s2_vietnam"), expected, actual
+        ):
+            assert act_v == pytest.approx(exp_v, abs=5.1e-4), (
+                f"README M7_RESULTS drift for {model_key}.{col_name}: README={act_v:.3f}, JSON={exp_v:.4f}"
+            )
+
+    assert seen_models == {k for _, k in M7_MODEL_KEY_BY_ROW_PREFIX}
+    assert m7["gateSummary"]["t2mDecision"] == "INTEGRATE"
+    assert m7["gateSummary"]["windDecision"] == "DO_NOT_INTEGRATE"
 
 
 def test_readme_era5_table_matches_evaluation_report_json():

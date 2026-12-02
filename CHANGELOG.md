@@ -4,6 +4,18 @@ All notable changes to **Disaster Globe** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added — Milestone 7: Station-Trained Multi-Cycle Bias Correction (`GFS-ML v2`)
+
+- **Multi-Cycle Station-Trained LightGBM (`gfs_ml2`, 2 m Temperature Only):** Trained directly on NOAA NCEI GHCNh surface observations (`437` T2m / `440` wind training stations across Southeast Asia, including `32` in Vietnam) across all four GFS cycles (`00/06/12/18Z`) and 3-hourly valid hours (`03/09/15/21Z`) using strictly grid-cell features (`22` features for T2m including validation-proven `RH 2m`, zero station IDs or climatologies; train/serve-consistent `6.5 K/km` elevation target alignment). Committed compact CPU-only model bundle [`ml/models/lgbm_m7_t2m.txt`](ml/models/lgbm_m7_t2m.txt) (`3.10 MB`), [`ml/models/m7_model_card.json`](ml/models/m7_model_card.json), and [`ml/models/station_m7_evaluation.json`](ml/models/station_m7_evaluation.json).
+- **Pre-Registered Spatial-Holdout Gate (`K = 5` Geographic Blocks + `100 km` Exclusion Buffer, Dual Day + Spatial-Block 2,000-Replicate Bootstrap 95% CIs):**
+  - **2 m Temperature (`INTEGRATE`):** Passed all 6 S2 unseen-station baseline checks (Raw GFS `2.170 → 1.820 °C` Box, `1.945 → 1.692 °C` Vietnam; `GFS-ML v1` `2.014 / 1.804 °C`; IDW 5-NN `2.015 / 1.885 °C`) and all diurnal/heat/extreme vetoes (`0` vetoes triggered; afternoon `12–16` LST `2.660 → 2.130 °C`; hottest 5% `2.866 → 2.260 °C`). Also outperformed a GPU sparse-supervision U-Net benchmark on the same spatial folds and passed a 30-day all-4-cycle + 3-hourly operational check with zero valid-hour degradations.
+  - **10 m Wind (`DO_NOT_INTEGRATE`):** Rejected by pre-registered rules after failing the Vietnam S2 spatial CI vs `v1` (`[-0.164, +0.096]`) and degrading the strongest 5% of observed winds (`+1.167 m/s` Box / `+1.898 m/s` Vietnam) plus Vietnam `12–18` LST wind (`+0.100 m/s`). `gfs_ml2` keeps unmodified GFS wind, and wind weights were not committed.
+- **Land-Only + Support-Radius Inference & Pipeline Integration (`ml/inference_v2.py`, `pipeline/models/gfs_ml2.py`):** Applies `GFS-ML v2` T2m corrections exclusively over SE Asia land (`land_fraction` ramp `0.2..0.5`) within the verified `300–500 km` station support radius and `5°` regional border feather, with graceful fallback if `lightgbm` or weights are absent.
+- **5-Model UI & Model Lab M7 Station Check (`EN` + `VI`):** Expanded the Layers dock model switcher to a 5-model `3×2` grid (`GFS`, `IFS`, `AIFS`, `GFS-ML v1`, `GFS-ML v2`) with plain-language scope notice, added `GET /api/verification/stations-m7`, and added a complete bilingual **Station-Trained Model (M7)** section in Model Lab (gate badges, S1/S2 dual-CI tables, `00Z` IFS/AIFS/ERA5 common-sample reference, Skill-vs-LST & Error-vs-Distance SVG charts, per-station S2 improvement map, 30-day check, Part C sparse U-Net comparison, and explicit caveats).
+- **Automated Documentation Consistency:** Added README M7 results markers (`<!-- M7_RESULTS:START -->` .. `<!-- M7_RESULTS:END -->`) verified by offline pytest against `ml/models/station_m7_evaluation.json`.
+
 ## [1.0.0] - 2026-12-02
 
 Initial public release of **Disaster Globe** — an interactive 3D WebGL global natural-hazard and multi-model weather forecast viewer with an offline/live verification suite and Southeast Asia ML bias correction (`GFS-ML`).
