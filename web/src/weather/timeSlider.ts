@@ -1,5 +1,6 @@
 import type { SerializedWeatherRunManifest } from '@disaster-globe/shared';
 import { escapeHtml } from '../globeConfig';
+import { APP_I18N, type AppLocale } from '../i18n';
 import { formatModelRunLabel } from './weatherPanel';
 import { findFrameBracketForValidTime } from './weatherTextureManager';
 
@@ -15,6 +16,7 @@ export interface TimeSliderController {
   setManifest(manifest: SerializedWeatherRunManifest | null, preserveValidTimeMs?: number | null): void;
   setLoading(loading: boolean): void;
   setReducedMotion(reduced: boolean): void;
+  setLocale(locale: AppLocale): void;
   stepPlayback(deltaSeconds: number): void;
   getState(): TimeSliderState | null;
   setPlaying(playing: boolean): void;
@@ -34,8 +36,8 @@ function formatUtcStamp(ms: number): string {
   return `${yyyy}-${mm}-${dd} ${hh}:${min} UTC`;
 }
 
-function formatLocalStamp(ms: number): string {
-  return new Date(ms).toLocaleString(undefined, {
+function formatLocalStamp(ms: number, locale: AppLocale): string {
+  return new Date(ms).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-US', {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -66,6 +68,7 @@ export function createTimeSlider(
   let lastNotifiedValidMs = -1;
   let lastDomSyncMs = 0;
   let headerOverrideNote: string | null = null;
+  let locale: AppLocale = 'en';
 
   function renderHeaderBadge(): void {
     if (!modelEl) return;
@@ -73,10 +76,11 @@ export function createTimeSlider(
       modelEl.innerHTML = `<span class="time-diff-badge">${escapeHtml(headerOverrideNote)}</span>`;
       return;
     }
-    const { label, isStale } = formatModelRunLabel(manifest);
+    const { label, isStale } = formatModelRunLabel(manifest, locale);
+    const s = APP_I18N[locale];
     modelEl.innerHTML = `
       <span>${escapeHtml(label)}</span>
-      ${isStale ? '<span class="stale-badge">Stale (&gt;12h)</span>' : ''}
+      ${isStale ? `<span class="stale-badge">${escapeHtml(s.staleBadge)}</span>` : ''}
     `;
   }
 
@@ -107,7 +111,7 @@ export function createTimeSlider(
       utcEl.textContent = formatUtcStamp(state.validTimeMs);
     }
     if (localEl) {
-      localEl.textContent = formatLocalStamp(state.validTimeMs);
+      localEl.textContent = formatLocalStamp(state.validTimeMs, locale);
     }
     if (fhEl) {
       fhEl.textContent = `+${String(state.forecastHour).padStart(2, '0')}h`;
@@ -116,9 +120,11 @@ export function createTimeSlider(
 
   function syncPlayButton(): void {
     if (!playBtn) return;
-    playBtn.textContent = playing ? 'Pause' : 'Play';
+    const s = APP_I18N[locale];
+    playBtn.textContent = playing ? s.pauseLabel : s.playLabel;
     playBtn.setAttribute('aria-pressed', String(playing));
-    playBtn.setAttribute('aria-label', playing ? 'Pause forecast playback' : 'Play forecast playback');
+    playBtn.setAttribute('aria-label', playing ? s.pauseLabel : s.playLabel);
+    if (loadingEl) loadingEl.textContent = s.loadingText;
   }
 
   function emitChange(forceDom = false): void {
@@ -227,6 +233,17 @@ export function createTimeSlider(
       if (reduced && playing) {
         playing = false;
         syncPlayButton();
+      }
+    },
+
+    setLocale(next: AppLocale): void {
+      if (locale === next) return;
+      locale = next;
+      renderHeaderBadge();
+      syncPlayButton();
+      const state = computeState();
+      if (state) {
+        syncDom(state);
       }
     },
 

@@ -4,6 +4,9 @@ import {
   type BootstrapDiffStats,
   type CycloneVerificationResponse,
   type DriftMonitorResponse,
+  type StationEvalDomain,
+  type StationEvalVariable,
+  type StationEvaluationResponse,
   type TrainingEvalRegion,
   type TrainingReportResponse,
   type TrainingTargetVariable,
@@ -14,26 +17,25 @@ import {
 import {
   fetchCycloneVerification,
   fetchDriftMonitor,
+  fetchStationEvaluation,
   fetchTrainingReport,
   fetchVerificationSummary,
 } from '../api';
 import { escapeHtml } from '../globeConfig';
+import { APP_I18N, localizeServerTruthLabel } from '../i18n';
 import { TRAINING_I18N, type NearLocale } from '../near/i18n';
+import {
+  renderStationCheckSection,
+  type StationCheckViewState,
+  type StationScatterModelKey,
+} from './stationCheckView';
 
-const REGION_LABELS: Record<VerificationRegion, string> = {
-  global: 'Global',
-  tropics: 'Tropics (30°S–30°N)',
-  se_asia: 'SE Asia (5–25°N, 100–115°E)',
-};
-
-const VARIABLE_LABELS: Record<VerificationVariable, string> = {
-  temp: '2m Temperature (K)',
-  wind: '10m Wind Speed (m/s)',
-  pressure: 'MSLP (hPa)',
-};
-
-function formatShortPeriod(startIso: string | null, endIso: string | null): string {
-  if (!startIso && !endIso) return 'No scored period yet';
+function formatShortPeriod(
+  startIso: string | null,
+  endIso: string | null,
+  locale: NearLocale,
+): string {
+  if (!startIso && !endIso) return APP_I18N[locale].labNoScoredPeriod;
   const s = startIso ? `${startIso.slice(0, 10)} ${startIso.slice(11, 16)}Z` : '—';
   const e = endIso ? `${endIso.slice(0, 10)} ${endIso.slice(11, 16)}Z` : '—';
   return s === e ? s : `${s} → ${e}`;
@@ -53,6 +55,7 @@ function renderSvgLineChart(options: {
   title: string;
   yUnit: string;
   series: LineSeriesInput[];
+  emptyText: string;
   zeroLine?: boolean;
   minYFloor?: number;
 }): string {
@@ -70,7 +73,7 @@ function renderSvgLineChart(options: {
     return `
       <div class="lab-chart-card">
         <div class="lab-chart-title">${escapeHtml(options.title)}</div>
-        <div class="lab-empty-chart">No verified lead times yet for this region/variable.</div>
+        <div class="lab-empty-chart">${escapeHtml(options.emptyText)}</div>
       </div>
     `;
   }
@@ -169,7 +172,11 @@ function renderSvgLineChart(options: {
 /**
  * Lightweight pure SVG grouped bar chart for mean cyclone track error (km) per lead time per model.
  */
-function renderCycloneBarChart(data: CycloneVerificationResponse | null): string {
+function renderCycloneBarChart(
+  data: CycloneVerificationResponse | null,
+  locale: NearLocale,
+): string {
+  const s = APP_I18N[locale];
   const W = 440;
   const H = 195;
   const padL = 48;
@@ -179,17 +186,15 @@ function renderCycloneBarChart(data: CycloneVerificationResponse | null): string
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
-  const activeSeries = (data?.series ?? []).filter((s) => s.points.length > 0);
+  const activeSeries = (data?.series ?? []).filter((sr) => sr.points.length > 0);
   if (!data || activeSeries.length === 0) {
     const trackedCount = data?.trackedStorms.length ?? 0;
     const note =
-      trackedCount > 0
-        ? `${trackedCount} active storm${trackedCount === 1 ? '' : 's'} tracked — awaiting observed best-track positions at forecast valid times.`
-        : 'No verified cyclone track errors recorded yet. Tracks score automatically as active storms move and observed positions arrive (GDACS provisional / IBTrACS final).';
+      trackedCount > 0 ? s.labCycloneEmptyTracked(trackedCount) : s.labCycloneEmptyNone;
     return `
       <div class="lab-chart-card">
         <div class="lab-chart-header">
-          <span class="lab-chart-title">Mean Cyclone Track Error vs Lead Time</span>
+          <span class="lab-chart-title">${escapeHtml(s.labCycloneChartTitle)}</span>
           <span class="lab-chart-unit">km</span>
         </div>
         <div class="lab-empty-chart">${escapeHtml(note)}</div>
@@ -251,13 +256,16 @@ function renderCycloneBarChart(data: CycloneVerificationResponse | null): string
     });
   });
 
+  const truthLevelText =
+    data.truthLevel === 'final' ? s.trTruthLevelFinal : s.trTruthLevelProvisional;
+
   return `
     <div class="lab-chart-card">
       <div class="lab-chart-header">
-        <span class="lab-chart-title">Mean Cyclone Track Error vs Lead Time</span>
-        <span class="lab-chart-unit">km (${escapeHtml(data.truthLevel ?? 'provisional')})</span>
+        <span class="lab-chart-title">${escapeHtml(s.labCycloneChartTitle)}</span>
+        <span class="lab-chart-unit">km (${escapeHtml(truthLevelText)})</span>
       </div>
-      <svg class="lab-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Mean Cyclone Track Error by Lead Time and Model">
+      <svg class="lab-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(s.labCycloneChartTitle)}">
         ${gridLines.join('')}
         <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="rgba(148,163,184,0.35)" stroke-width="1"/>
         <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="rgba(148,163,184,0.35)" stroke-width="1"/>
@@ -331,7 +339,9 @@ function renderLearningCurvesSvg(
   report: TrainingReportResponse,
   variable: TrainingTargetVariable,
   title: string,
+  locale: NearLocale,
 ): string {
+  const s = APP_I18N[locale];
   const unit = variable === 't2m' ? '°C' : 'm/s';
   const lgbCurve = report.modelsMeta.lightgbm.learningCurve?.[variable];
   const cnnCurve = report.modelsMeta.cnn.learningCurve ?? [];
@@ -357,7 +367,7 @@ function renderLearningCurvesSvg(
 
     const all = [...trainPts, ...valPts];
     if (all.length === 0) {
-      return `<div class="lab-empty-chart">No learning curve logged for ${escapeHtml(subTitle)}.</div>`;
+      return `<div class="lab-empty-chart">${escapeHtml(s.trNoLearningCurve(subTitle))}</div>`;
     }
 
     const minX = Math.min(...all.map((p) => p.x));
@@ -398,8 +408,8 @@ function renderLearningCurvesSvg(
         <div class="tr-subchart-hdr">
           <span>${escapeHtml(subTitle)}</span>
           <span class="tr-curve-legend">
-            <span><i style="background:#94a3b8"></i>Train</span>
-            <span><i style="background:${valColor}"></i>Val</span>
+            <span><i style="background:#94a3b8"></i>${escapeHtml(s.trTrainLegend)}</span>
+            <span><i style="background:${valColor}"></i>${escapeHtml(s.trValLegend)}</span>
           </span>
         </div>
         <svg class="lab-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(subTitle)}">
@@ -415,7 +425,7 @@ function renderLearningCurvesSvg(
   };
 
   const lgbHtml = renderMiniCurve(
-    `LightGBM Residual RMSE (${unit})`,
+    s.trLgbCurveTitle(unit),
     'iter ',
     lgbTrain.map((p) => ({ x: p.step, y: p.rmse })),
     lgbVal.map((p) => ({ x: p.step, y: p.rmse })),
@@ -423,7 +433,7 @@ function renderLearningCurvesSvg(
   );
 
   const cnnHtml = renderMiniCurve(
-    `U-Net CNN Epoch RMSE (${unit})`,
+    s.trCnnCurveTitle(unit),
     'ep ',
     cnnCurve.map((p) => ({ x: p.epoch, y: variable === 't2m' ? p.trainT2mRmse : p.trainWindRmse })),
     cnnCurve.map((p) => ({ x: p.epoch, y: variable === 't2m' ? p.valT2mRmse : p.valWindRmse })),
@@ -446,7 +456,9 @@ function renderFeatureImportanceSvg(
   report: TrainingReportResponse,
   variable: TrainingTargetVariable,
   title: string,
+  locale: NearLocale,
 ): string {
+  const s = APP_I18N[locale];
   const items = (report.modelsMeta.lightgbm.featureImportance?.[variable] ?? []).slice(0, 10);
   if (items.length === 0) {
     return '';
@@ -467,7 +479,7 @@ function renderFeatureImportanceSvg(
       return `
         <text x="${padL - 6}" y="${(y + 12).toFixed(1)}" text-anchor="end" fill="#cbd5e1" font-size="10">${escapeHtml(it.feature)}</text>
         <rect x="${padL}" y="${(y + 3).toFixed(1)}" width="${bw.toFixed(1)}" height="11" rx="2.5" fill="#34d399" opacity="0.88">
-          <title>${escapeHtml(it.feature)}: ${it.gainPct.toFixed(1)}% gain (${it.splits} splits)</title>
+          <title>${escapeHtml(it.feature)}: ${it.gainPct.toFixed(1)}% (${it.splits})</title>
         </rect>
         <text x="${(padL + bw + 5).toFixed(1)}" y="${(y + 12).toFixed(1)}" fill="#94a3b8" font-size="9.5">${it.gainPct.toFixed(1)}%</text>
       `;
@@ -478,7 +490,7 @@ function renderFeatureImportanceSvg(
     <div class="lab-chart-card">
       <div class="lab-chart-header">
         <span class="lab-chart-title">${escapeHtml(title)}</span>
-        <span class="lab-chart-unit">Top ${items.length}</span>
+        <span class="lab-chart-unit">${escapeHtml(s.trTopFeatures(items.length))}</span>
       </div>
       <svg class="lab-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(title)}">
         ${rowsSvg}
@@ -582,6 +594,10 @@ function renderTrainingReportSection(
   region: TrainingEvalRegion,
 ): string {
   const t = TRAINING_I18N[locale];
+  const s = APP_I18N[locale];
+  const modelName = (m: string): string =>
+    s.trModelLabels[m] ?? TRAIN_MODEL_LABELS[m]?.label ?? m;
+
   if (!report) {
     return `
       <section class="training-report-section" id="training-report-section" aria-label="${escapeHtml(t.sectionTitle)}">
@@ -598,12 +614,21 @@ function renderTrainingReportSection(
   const prodLabel =
     gate.selectedProductionModel === 'cnn' && report.stormGuard
       ? 'GFS-ML (U-Net CNN)'
-      : gate.selectedProductionModel && TRAIN_MODEL_LABELS[gate.selectedProductionModel]
-        ? TRAIN_MODEL_LABELS[gate.selectedProductionModel].label
-        : (gate.selectedProductionModel ?? '');
+      : gate.selectedProductionModel
+        ? modelName(gate.selectedProductionModel)
+        : '';
   const gateBadgeHtml = gate.passed
     ? `<span class="gate-badge is-pass">${escapeHtml(t.gatePassed(prodLabel))}</span>`
     : `<span class="gate-badge is-fail">${escapeHtml(t.gateFailed)}</span>`;
+
+  const rationaleText =
+    locale === 'vi'
+      ? gate.passed
+        ? s.trGateRationalePassVi(prodLabel)
+        : s.trGateRationaleFailVi
+      : gate.rationale;
+
+  const reanalysisNoteText = t.era5ReanalysisCaveat;
 
   const varEval = report.test.byVariable[variable];
   const overall = varEval?.overallByRegion?.[region] ?? {};
@@ -625,14 +650,14 @@ function renderTrainingReportSection(
           <th>
             <span class="tr-model-cell">
               <span class="model-dot" style="background:${meta.color}"></span>
-              <span>${escapeHtml(meta.label)}</span>
+              <span>${escapeHtml(modelName(m))}</span>
             </span>
           </th>
           <td>${fmtNum(st.rmse, 3)}</td>
           <td>${fmtNum(st.mae, 3)}</td>
           <td>${fmtNum(st.bias, 3, true)}</td>
-          <td>${m === 'raw_gfs' ? '<span class="tr-muted">ref</span>' : fmtCiCell(ciVsGfs[m])}</td>
-          <td>${m === 'clim_bias' ? '<span class="tr-muted">ref</span>' : fmtCiCell(ciVsClim[m])}</td>
+          <td>${m === 'raw_gfs' ? `<span class="tr-muted">${escapeHtml(s.trRefCell)}</span>` : fmtCiCell(ciVsGfs[m])}</td>
+          <td>${m === 'clim_bias' ? `<span class="tr-muted">${escapeHtml(s.trRefCell)}</span>` : fmtCiCell(ciVsClim[m])}</td>
           <td>${ext && ext.rmse !== null ? fmtNum(ext.rmse, 3) : '—'}</td>
         </tr>
       `;
@@ -651,7 +676,7 @@ function renderTrainingReportSection(
           return `<td>${fmtNum(v, 2)}</td>`;
         })
         .join('');
-      return `<tr><th><span class="model-dot" style="background:${meta.color}"></span> ${escapeHtml(meta.label)}</th>${cells}</tr>`;
+      return `<tr><th><span class="model-dot" style="background:${meta.color}"></span> ${escapeHtml(modelName(m))}</th>${cells}</tr>`;
     })
     .join('');
 
@@ -674,17 +699,47 @@ function renderTrainingReportSection(
         const sc = sg.stormCaseStudy;
         const costTxt =
           allW.rmseCostPct !== null
-            ? `${allW.rmseCostPct >= 0 ? '+' : ''}${allW.rmseCostPct.toFixed(2)}%${allW.exceedsOnePctCost ? ' (> 1% overall RMSE vs ERA5)' : ''}`
+            ? `${allW.rmseCostPct >= 0 ? '+' : ''}${allW.rmseCostPct.toFixed(2)}%${allW.exceedsOnePctCost ? s.trStormExceeds1Pct : ''}`
             : '—';
         return `
           <div class="tr-drift-box tr-storm-box">
             <div class="tr-drift-title">${escapeHtml(t.stormGuardHeading)}</div>
             <ul class="tr-drift-list">
-              <li>All wind (vs ERA5): Unguarded RMSE ${fmtNum(allW.unguarded?.rmse, 3)} → Guarded ${fmtNum(allW.guarded?.rmse, 3)} m/s (${escapeHtml(costTxt)}; MAE ${fmtNum(allW.unguarded?.mae, 3)} → ${fmtNum(allW.guarded?.mae, 3)} m/s; Bias ${fmtNum(allW.unguarded?.bias, 3, true)} → ${fmtNum(allW.guarded?.bias, 3, true)}). Temperature unchanged.</li>
-              <li>Top 5% wind (≥ ${topW.thresholdMs.toFixed(1)} m/s): Bias ${fmtNum(topW.unguarded?.bias, 3, true)} → ${fmtNum(topW.guarded?.bias, 3, true)} m/s; RMSE ${fmtNum(topW.unguarded?.rmse, 3)} → ${fmtNum(topW.guarded?.rmse, 3)} m/s (Raw GFS ${fmtNum(topW.rawGfs?.rmse, 3)}).</li>
+              <li>${escapeHtml(
+                s.trStormAllWind(
+                  fmtNum(allW.unguarded?.rmse, 3),
+                  fmtNum(allW.guarded?.rmse, 3),
+                  costTxt,
+                  fmtNum(allW.unguarded?.mae, 3),
+                  fmtNum(allW.guarded?.mae, 3),
+                  fmtNum(allW.unguarded?.bias, 3, true),
+                  fmtNum(allW.guarded?.bias, 3, true),
+                ),
+              )}</li>
+              <li>${escapeHtml(
+                s.trStormTop5Wind(
+                  topW.thresholdMs.toFixed(1),
+                  fmtNum(topW.unguarded?.bias, 3, true),
+                  fmtNum(topW.guarded?.bias, 3, true),
+                  fmtNum(topW.unguarded?.rmse, 3),
+                  fmtNum(topW.guarded?.rmse, 3),
+                  fmtNum(topW.rawGfs?.rmse, 3),
+                ),
+              )}</li>
               ${
                 sc
-                  ? `<li>Storm case (${escapeHtml(sc.initDate)} +${sc.leadHour}h @ ${sc.peakLat}°N, ${sc.peakLon}°E): Raw GFS peak ${sc.boxMaxWindMs.rawGfs.toFixed(1)} m/s · Unguarded CNN damped to ${sc.boxMaxWindMs.cnnUnguarded.toFixed(1)} m/s · Guarded GFS-ML preserves ${sc.boxMaxWindMs.cnnGuarded.toFixed(1)} m/s (ERA5 peak ${sc.boxMaxWindMs.era5.toFixed(1)} m/s).</li>`
+                  ? `<li>${escapeHtml(
+                      s.trStormCase(
+                        sc.initDate,
+                        sc.leadHour,
+                        sc.peakLat,
+                        sc.peakLon,
+                        sc.boxMaxWindMs.rawGfs.toFixed(1),
+                        sc.boxMaxWindMs.cnnUnguarded.toFixed(1),
+                        sc.boxMaxWindMs.cnnGuarded.toFixed(1),
+                        sc.boxMaxWindMs.era5.toFixed(1),
+                      ),
+                    )}</li>`
                   : ''
               }
             </ul>
@@ -693,24 +748,30 @@ function renderTrainingReportSection(
       })()
     : '';
 
-  const consistencyHtml = report.era5ConsistencyNote
+  const consistencyText =
+    locale === 'vi' && s.trEra5ConsistencyVi ? s.trEra5ConsistencyVi : report.era5ConsistencyNote;
+  const consistencyHtml = consistencyText
     ? `
       <div class="tr-drift-box">
         <div class="tr-drift-title">${escapeHtml(t.era5ConsistencyHeading)}</div>
-        <p class="lab-caveat">${escapeHtml(report.era5ConsistencyNote)}</p>
+        <p class="lab-caveat">${escapeHtml(consistencyText)}</p>
       </div>
     `
     : '';
 
+  const driftNotesList =
+    locale === 'vi' && s.trGfsDriftVi.length > 0 ? s.trGfsDriftVi : report.gfsDriftNotes;
+  const gfsUpgradeNote =
+    locale === 'vi' ? t.driftGfsUpgradeNote : (report.gfsV16UpgradeNote ?? t.driftGfsUpgradeNote);
   const driftHtml =
-    report.gfsDriftNotes.length > 0
+    driftNotesList.length > 0
       ? `
         <div class="tr-drift-box">
           <div class="tr-drift-title">${escapeHtml(t.driftHeading)}</div>
           <ul class="tr-drift-list">
-            ${report.gfsDriftNotes.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}
+            ${driftNotesList.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}
           </ul>
-          <p class="lab-caveat" style="margin-top:5px">${escapeHtml(report.gfsV16UpgradeNote ?? t.driftGfsUpgradeNote)}</p>
+          <p class="lab-caveat" style="margin-top:5px">${escapeHtml(gfsUpgradeNote)}</p>
         </div>
       `
       : '';
@@ -723,42 +784,42 @@ function renderTrainingReportSection(
           ${gateBadgeHtml}
         </div>
         <p class="lab-caveat">${escapeHtml(t.sectionSubtitle)}</p>
-        <p class="tr-rationale">${escapeHtml(gate.rationale)}</p>
+        <p class="tr-rationale">${escapeHtml(rationaleText)}</p>
         <div class="tr-reanalysis-note" role="note">
-          <strong>${escapeHtml(t.closenessToEra5Badge)}:</strong> ${escapeHtml(report.era5ReanalysisNote ?? t.era5ReanalysisCaveat)}
+          <strong>${escapeHtml(t.closenessToEra5Badge)}:</strong> ${escapeHtml(reanalysisNoteText)}
         </div>
       </div>
 
       <div class="lab-meta-grid">
         <div class="lab-meta-card">
           <span class="lab-meta-k">${escapeHtml(t.trainPeriod)}</span>
-          <span class="lab-meta-v">${escapeHtml(report.splits.train.range[0])} → ${escapeHtml(report.splits.train.range[1])} (${report.splits.train.nDays}d)</span>
+          <span class="lab-meta-v">${escapeHtml(report.splits.train.range[0])} → ${escapeHtml(report.splits.train.range[1])} (${report.splits.train.nDays}${escapeHtml(s.trDaysSuffix)})</span>
         </div>
         <div class="lab-meta-card">
           <span class="lab-meta-k">${escapeHtml(t.valPeriod)} · ${escapeHtml(t.testPeriod)}</span>
-          <span class="lab-meta-v">Val ${report.splits.val.nDays}d (${escapeHtml(report.splits.val.range[0].slice(0, 7))}) · Test ${report.splits.test.nDays}d (${escapeHtml(report.splits.test.range[0])} → ${escapeHtml(report.splits.test.range[1])})</span>
+          <span class="lab-meta-v">${escapeHtml(s.trValShort)} ${report.splits.val.nDays}${escapeHtml(s.trDaysSuffix)} (${escapeHtml(report.splits.val.range[0].slice(0, 7))}) · ${escapeHtml(s.trTestShort)} ${report.splits.test.nDays}${escapeHtml(s.trDaysSuffix)} (${escapeHtml(report.splits.test.range[0])} → ${escapeHtml(report.splits.test.range[1])})</span>
         </div>
         <div class="lab-meta-card">
           <span class="lab-meta-k">${escapeHtml(t.datasetStats)}</span>
-          <span class="lab-meta-v">${samples ? samples.toLocaleString() : '—'} samples${diskMb ? ` · ${diskMb.toFixed(0)} MB` : ''} · ${escapeHtml(t.gapNote(report.splits.gapDays))}</span>
+          <span class="lab-meta-v">${samples ? samples.toLocaleString() : '—'} ${escapeHtml(s.trSamplesWord)}${diskMb ? ` · ${diskMb.toFixed(0)} MB` : ''} · ${escapeHtml(t.gapNote(report.splits.gapDays))}</span>
         </div>
         <div class="lab-meta-card">
           <span class="lab-meta-k">${escapeHtml(t.hardwareVram)}</span>
-          <span class="lab-meta-v">LGB ${lgbSec !== null ? `${lgbSec.toFixed(0)}s` : '—'} · CNN ${cnnSec !== null ? `${cnnSec.toFixed(0)}s` : '—'}${cnnVram !== null ? ` · Peak ${cnnVram.toFixed(0)} MB` : ''}${cnnDev ? ` (${escapeHtml(cnnDev)})` : ''}</span>
+          <span class="lab-meta-v">LGB ${lgbSec !== null ? `${lgbSec.toFixed(0)}s` : '—'} · CNN ${cnnSec !== null ? `${cnnSec.toFixed(0)}s` : '—'}${cnnVram !== null ? ` · ${escapeHtml(s.trPeakShort)} ${cnnVram.toFixed(0)} MB` : ''}${cnnDev ? ` (${escapeHtml(cnnDev)})` : ''}</span>
         </div>
       </div>
 
       <div class="lab-controls-row">
         <label class="lab-control-field">
-          <span>Variable</span>
-          <select id="tr-var-select" class="lab-select" aria-label="Training report variable">
+          <span>${escapeHtml(s.labVariable)}</span>
+          <select id="tr-var-select" class="lab-select" aria-label="${escapeHtml(s.labVariable)}">
             <option value="t2m" ${variable === 't2m' ? 'selected' : ''}>${escapeHtml(t.varTemp)}</option>
             <option value="wind" ${variable === 'wind' ? 'selected' : ''}>${escapeHtml(t.varWind)}</option>
           </select>
         </label>
         <label class="lab-control-field">
-          <span>Sub-region</span>
-          <select id="tr-region-select" class="lab-select" aria-label="Training report sub-region">
+          <span>${escapeHtml(s.labSubRegion)}</span>
+          <select id="tr-region-select" class="lab-select" aria-label="${escapeHtml(s.labSubRegion)}">
             ${(Object.keys(t.regions) as TrainingEvalRegion[])
               .map(
                 (rk) =>
@@ -770,7 +831,7 @@ function renderTrainingReportSection(
       </div>
 
       <div class="tr-table-wrap">
-        <table class="tr-table" aria-label="Test set verification metrics with 95% confidence intervals">
+        <table class="tr-table" aria-label="${escapeHtml(t.sectionTitle)}">
           <thead>
             <tr>
               <th>${escapeHtml(t.colModel)}</th>
@@ -788,17 +849,17 @@ function renderTrainingReportSection(
       <p class="lab-caveat">${escapeHtml(t.sigNote)}</p>
 
       <div class="tr-table-wrap">
-        <table class="tr-table tr-table-compact" aria-label="Test RMSE by lead hour">
+        <table class="tr-table tr-table-compact" aria-label="${escapeHtml(s.trRmseByLead(unit))}">
           <thead>
-            <tr><th>RMSE by Lead (${escapeHtml(unit)})</th>${leadHeaderCols}</tr>
+            <tr><th>${escapeHtml(s.trRmseByLead(unit))}</th>${leadHeaderCols}</tr>
           </thead>
           <tbody>${leadRows}</tbody>
         </table>
       </div>
 
       <div class="lab-charts-grid">
-        ${renderLearningCurvesSvg(report, variable, t.learningCurveTitle)}
-        ${renderFeatureImportanceSvg(report, variable, t.featureImportanceTitle)}
+        ${renderLearningCurvesSvg(report, variable, t.learningCurveTitle, locale)}
+        ${renderFeatureImportanceSvg(report, variable, t.featureImportanceTitle, locale)}
         ${renderRawGfsErrorMapSvg(report, variable, t.errorMapTitle, t.errorMapCaption)}
       </div>
 
@@ -814,6 +875,7 @@ function renderDriftMonitorSection(
   locale: NearLocale,
 ): string {
   const t = TRAINING_I18N[locale];
+  const s = APP_I18N[locale];
   if (!drift) return '';
 
   const badgeCls =
@@ -832,10 +894,10 @@ function renderDriftMonitorSection(
   const renderWindowTable = (key: '14d' | '30d', heading: string): string => {
     const win = drift.windows[key];
     if (!win) return '';
-    const period = formatShortPeriod(win.periodStart, win.periodEnd);
+    const period = formatShortPeriod(win.periodStart, win.periodEnd, locale);
     const rows = win.metrics
       .map((m) => {
-        const varName = m.variable === 'temp' ? 'Temp' : 'Wind';
+        const varName = m.variable === 'temp' ? s.driftTempShort : s.driftWindShort;
         const statusCls =
           m.status === 'warn'
             ? 'tr-sig-bad'
@@ -849,7 +911,7 @@ function renderDriftMonitorSection(
         const refTxt = m.testRatio !== null ? `${m.testRatio.toFixed(3)}` : '—';
         return `
           <tr class="${m.status === 'warn' ? 'drift-row-warn' : ''}">
-            <th>${varName} +${m.leadHour}h</th>
+            <th>${escapeHtml(varName)} +${m.leadHour}h</th>
             <td>${m.nRuns}</td>
             <td>${fmtNum(m.gfsRmse, 2)}</td>
             <td>${fmtNum(m.gfsMlRmse, 2)}</td>
@@ -884,6 +946,10 @@ function renderDriftMonitorSection(
     `;
   };
 
+  const marginDesc = locale === 'vi' && s.driftMarginDescVi ? s.driftMarginDescVi : drift.marginDescription;
+  const resolutionNote =
+    locale === 'vi' && s.driftResolutionNoteVi ? s.driftResolutionNoteVi : drift.resolutionNote;
+
   return `
     <section class="drift-monitor-section" id="drift-monitor-section" aria-label="${escapeHtml(t.driftMonitorTitle)}">
       <div class="tr-header">
@@ -891,12 +957,12 @@ function renderDriftMonitorSection(
           <h3 class="tr-title">${escapeHtml(t.driftMonitorTitle)}</h3>
           <span class="drift-badge ${badgeCls}" role="status">${escapeHtml(badgeText)}</span>
         </div>
-        <p class="lab-caveat">${escapeHtml(t.driftMonitorSubtitle)} · Margin: +${drift.margin.toFixed(2)}</p>
+        <p class="lab-caveat">${escapeHtml(t.driftMonitorSubtitle)} · ${escapeHtml(s.driftMarginLabel)}: +${drift.margin.toFixed(2)}</p>
       </div>
       ${renderWindowTable('14d', t.driftWindow14d)}
       ${renderWindowTable('30d', t.driftWindow30d)}
       <p class="tr-rationale">${escapeHtml(t.driftGfsUpgradeNote)} ${escapeHtml(t.driftNeverDisableNote)}</p>
-      <p class="lab-caveat">${escapeHtml(drift.marginDescription)} ${escapeHtml(drift.resolutionNote)}</p>
+      <p class="lab-caveat">${escapeHtml(marginDesc)} ${escapeHtml(resolutionNote)}</p>
     </section>
   `;
 }
@@ -915,6 +981,12 @@ export function createModelLabPanel(): ModelLabController {
   let selectedTruth: string | undefined;
   let selectedTrainingVar: TrainingTargetVariable = 't2m';
   let selectedTrainingRegion: TrainingEvalRegion = 'box';
+  let stationState: StationCheckViewState = {
+    variable: 't2m',
+    domain: 'vietnam',
+    selectedStationId: null,
+    scatterModel: 'gfs_ml',
+  };
   let locale: NearLocale = 'en';
   let activeController: AbortController | null = null;
 
@@ -922,17 +994,20 @@ export function createModelLabPanel(): ModelLabController {
   let cycloneData: CycloneVerificationResponse | null = null;
   let trainingReport: TrainingReportResponse | null = null;
   let driftMonitor: DriftMonitorResponse | null = null;
+  let stationReport: StationEvaluationResponse | null = null;
   let isLoading = false;
   let loadError: string | null = null;
 
   function render(): void {
     if (!bodyEl) return;
     const prevScrollTop = bodyEl.scrollTop;
+    const s = APP_I18N[locale];
+    const regionLabels = s.labRegions;
+    const variableLabels = s.labVariables;
 
     const legendChips = WEATHER_MODELS.map((id) => {
       const d = WEATHER_MODEL_CATALOG[id];
-      const kindText =
-        d.kind === 'ml' ? 'ML' : d.kind === 'physics' ? 'Physics' : 'Physics + ML';
+      const kindText = s.modelKindLabel[d.kind];
       return `
         <span class="lab-legend-chip">
           <span class="model-dot" style="background: ${d.color}"></span>
@@ -946,12 +1021,12 @@ export function createModelLabPanel(): ModelLabController {
       summaryData && summaryData.availableTruthSources.length > 1
         ? `
           <label class="lab-control-field">
-            <span>Truth</span>
-            <select id="lab-truth-select" class="lab-select" aria-label="Verification truth source">
+            <span>${escapeHtml(s.labTruth)}</span>
+            <select id="lab-truth-select" class="lab-select" aria-label="${escapeHtml(s.labTruth)}">
               ${summaryData.availableTruthSources
                 .map(
                   (ts) =>
-                    `<option value="${escapeHtml(ts.id)}" ${(selectedTruth ?? summaryData?.truthSource) === ts.id ? 'selected' : ''}>${escapeHtml(ts.label)}</option>`,
+                    `<option value="${escapeHtml(ts.id)}" ${(selectedTruth ?? summaryData?.truthSource) === ts.id ? 'selected' : ''}>${escapeHtml(localizeServerTruthLabel(ts.label, locale))}</option>`,
                 )
                 .join('')}
             </select>
@@ -962,40 +1037,40 @@ export function createModelLabPanel(): ModelLabController {
     const controlsHtml = `
       <div class="lab-controls-row">
         <label class="lab-control-field">
-          <span>Variable</span>
-          <select id="lab-var-select" class="lab-select" aria-label="Verification variable">
-            ${(Object.keys(VARIABLE_LABELS) as VerificationVariable[])
+          <span>${escapeHtml(s.labVariable)}</span>
+          <select id="lab-var-select" class="lab-select" aria-label="${escapeHtml(s.labVariable)}">
+            ${(Object.keys(variableLabels) as VerificationVariable[])
               .map(
                 (v) =>
-                  `<option value="${v}" ${selectedVariable === v ? 'selected' : ''}>${escapeHtml(VARIABLE_LABELS[v])}</option>`,
+                  `<option value="${v}" ${selectedVariable === v ? 'selected' : ''}>${escapeHtml(variableLabels[v])}</option>`,
               )
               .join('')}
           </select>
         </label>
         <label class="lab-control-field">
-          <span>Region</span>
-          <select id="lab-region-select" class="lab-select" aria-label="Verification region">
-            ${(Object.keys(REGION_LABELS) as VerificationRegion[])
+          <span>${escapeHtml(s.labRegion)}</span>
+          <select id="lab-region-select" class="lab-select" aria-label="${escapeHtml(s.labRegion)}">
+            ${(Object.keys(regionLabels) as VerificationRegion[])
               .map(
                 (r) =>
-                  `<option value="${r}" ${selectedRegion === r ? 'selected' : ''}>${escapeHtml(REGION_LABELS[r])}</option>`,
+                  `<option value="${r}" ${selectedRegion === r ? 'selected' : ''}>${escapeHtml(regionLabels[r])}</option>`,
               )
               .join('')}
           </select>
         </label>
         ${truthOptions}
       </div>
-      <div class="lab-legend-row" aria-label="Forecast model color legend">
+      <div class="lab-legend-row" aria-label="${escapeHtml(s.forecastModel)}">
         ${legendChips}
         <span class="lab-legend-chip">
           <span class="lab-dash-swatch"></span>
-          <span>Persistence</span>
+          <span>${escapeHtml(s.labPersistence)}</span>
         </span>
       </div>
     `;
 
     if (isLoading && !summaryData) {
-      bodyEl.innerHTML = `${controlsHtml}<p class="detail-loading">Loading verification statistics…</p>`;
+      bodyEl.innerHTML = `${controlsHtml}<p class="detail-loading">${escapeHtml(s.labLoading)}</p>`;
       return;
     }
 
@@ -1011,19 +1086,19 @@ export function createModelLabPanel(): ModelLabController {
     if (summaryData) {
       // Persistence baseline (average across available model points per lead hour)
       const persistByLead = new Map<number, number[]>();
-      for (const s of summaryData.series) {
-        if (s.points.length > 0) {
+      for (const sr of summaryData.series) {
+        if (sr.points.length > 0) {
           rmseSeries.push({
-            label: s.shortLabel,
-            color: s.color,
-            points: s.points.map((p) => ({ x: p.leadHour, y: p.rmse })),
+            label: sr.shortLabel,
+            color: sr.color,
+            points: sr.points.map((p) => ({ x: p.leadHour, y: p.rmse })),
           });
           skillSeries.push({
-            label: s.shortLabel,
-            color: s.color,
-            points: s.points.map((p) => ({ x: p.leadHour, y: p.skillScore })),
+            label: sr.shortLabel,
+            color: sr.color,
+            points: sr.points.map((p) => ({ x: p.leadHour, y: p.skillScore })),
           });
-          for (const p of s.points) {
+          for (const p of sr.points) {
             const arr = persistByLead.get(p.leadHour) ?? [];
             arr.push(p.persistenceRmse);
             persistByLead.set(p.leadHour, arr);
@@ -1039,7 +1114,7 @@ export function createModelLabPanel(): ModelLabController {
             y: vals.reduce((acc, v) => acc + v, 0) / vals.length,
           }));
         rmseSeries.push({
-          label: 'Persistence',
+          label: s.labPersistence,
           color: '#94a3b8',
           dashed: true,
           points: persistPts,
@@ -1052,77 +1127,89 @@ export function createModelLabPanel(): ModelLabController {
     const periodText = formatShortPeriod(
       summaryData?.periodStart ?? null,
       summaryData?.periodEnd ?? null,
+      locale,
     );
     const cycPeriodText = formatShortPeriod(
       cycloneData?.periodStart ?? null,
       cycloneData?.periodEnd ?? null,
+      locale,
     );
 
     const smallSampleParts: string[] = [];
     if (nRuns < 10) {
-      smallSampleParts.push(
-        `Forecast skill sample is small (n = ${nRuns} ${nRuns === 1 ? 'run' : 'runs'}; < 10 runs)`,
-      );
+      smallSampleParts.push(s.labSmallSampleRuns(nRuns));
     }
     if (nStorms < 5) {
-      smallSampleParts.push(
-        `Cyclone sample is small (n = ${nStorms} ${nStorms === 1 ? 'storm' : 'storms'}; < 5 storms)`,
-      );
+      smallSampleParts.push(s.labSmallSampleStorms(nStorms));
     }
 
     const smallSampleBanner =
       smallSampleParts.length > 0
         ? `
           <div class="lab-warning-banner" role="status">
-            <strong>Small sample notice:</strong> ${escapeHtml(smallSampleParts.join(' · '))}.
-            Scores stabilize as daily 6-hourly archive cycles accumulate (45-day rolling archive).
+            <strong>${escapeHtml(s.labSmallSampleHeading)}</strong> ${escapeHtml(smallSampleParts.join(' · '))}.
+            ${escapeHtml(s.labSmallSampleTail)}
           </div>
         `
         : '';
 
+    const fieldTruthDisplay = localizeServerTruthLabel(
+      summaryData?.truthLabel ?? 'GFS + IFS Analysis Mean',
+      locale,
+    );
+    const cycloneTruthDisplay = localizeServerTruthLabel(
+      cycloneData?.truthSource ?? 'GDACS provisional / IBTrACS final',
+      locale,
+    );
+    const ownBiasText =
+      locale === 'vi'
+        ? s.labOwnAnalysisDefault
+        : (summaryData?.ownAnalysisBiasNote ?? s.labOwnAnalysisDefault);
+
     const metaHtml = `
       <div class="lab-meta-grid">
         <div class="lab-meta-card">
-          <span class="lab-meta-k">Field Truth Source</span>
-          <span class="lab-meta-v">${escapeHtml(summaryData?.truthLabel ?? 'GFS + IFS Analysis Mean')}</span>
+          <span class="lab-meta-k">${escapeHtml(s.labFieldTruthSource)}</span>
+          <span class="lab-meta-v">${escapeHtml(fieldTruthDisplay)}</span>
         </div>
         <div class="lab-meta-card">
-          <span class="lab-meta-k">Sample Size (n)</span>
-          <span class="lab-meta-v">${nRuns} run${nRuns === 1 ? '' : 's'} · ${nStorms} storm${nStorms === 1 ? '' : 's'}</span>
+          <span class="lab-meta-k">${escapeHtml(s.labSampleSize)}</span>
+          <span class="lab-meta-v">${escapeHtml(s.labRunsStorms(nRuns, nStorms))}</span>
         </div>
         <div class="lab-meta-card">
-          <span class="lab-meta-k">Field Period</span>
+          <span class="lab-meta-k">${escapeHtml(s.labFieldPeriod)}</span>
           <span class="lab-meta-v">${escapeHtml(periodText)}</span>
         </div>
         <div class="lab-meta-card">
-          <span class="lab-meta-k">Cyclone Track Truth</span>
-          <span class="lab-meta-v">${escapeHtml(cycloneData?.truthSource ?? 'GDACS provisional / IBTrACS final')} (${escapeHtml(cycPeriodText)})</span>
+          <span class="lab-meta-k">${escapeHtml(s.labCycloneTrackTruth)}</span>
+          <span class="lab-meta-v">${escapeHtml(cycloneTruthDisplay)} (${escapeHtml(cycPeriodText)})</span>
         </div>
       </div>
       ${smallSampleBanner}
-      <p class="lab-caveat">${escapeHtml(summaryData?.ownAnalysisBiasNote ?? "Note: scoring a model against its own center's analysis favors that model.")} Precipitation is excluded (no suitable real-time truth in scope).</p>
+      <p class="lab-caveat">${escapeHtml(ownBiasText)} ${escapeHtml(s.labPrecipExcluded)}</p>
     `;
 
     const isEra5 = summaryData?.truthSource === 'era5';
     const rmseChart = renderSvgLineChart({
       title: isEra5
-        ? `Closeness to ERA5 (RMSE) — ${VARIABLE_LABELS[selectedVariable]} (${REGION_LABELS[selectedRegion]})`
-        : `Area-Weighted RMSE — ${VARIABLE_LABELS[selectedVariable]} (${REGION_LABELS[selectedRegion]})`,
+        ? s.labRmseTitleEra5(variableLabels[selectedVariable], regionLabels[selectedRegion])
+        : s.labRmseTitleObs(variableLabels[selectedVariable], regionLabels[selectedRegion]),
       yUnit: summaryData?.unit ?? '',
       series: rmseSeries,
+      emptyText: s.labNoLeadData,
       minYFloor: 0,
     });
 
     const skillChart = renderSvgLineChart({
-      title: isEra5
-        ? 'Skill Score vs Persistence (Closeness to ERA5)'
-        : 'RMSE Skill Score vs Persistence (Higher is Better)',
+      title: isEra5 ? s.labSkillTitleEra5 : s.labSkillTitleObs,
       yUnit: '1 − RMSE/RMSE_p',
       series: skillSeries,
+      emptyText: s.labNoLeadData,
       zeroLine: true,
     });
 
-    const cycloneChart = renderCycloneBarChart(cycloneData);
+    const cycloneChart = renderCycloneBarChart(cycloneData, locale);
+    const stationSection = renderStationCheckSection(stationReport, locale, stationState);
     const driftSection = renderDriftMonitorSection(driftMonitor, locale);
     const trainingSection = renderTrainingReportSection(
       trainingReport,
@@ -1139,6 +1226,7 @@ export function createModelLabPanel(): ModelLabController {
         ${skillChart}
         ${cycloneChart}
       </div>
+      ${stationSection}
       ${driftSection}
       ${trainingSection}
     `;
@@ -1155,7 +1243,7 @@ export function createModelLabPanel(): ModelLabController {
     render();
 
     try {
-      const [summary, cyclones, training, drift] = await Promise.all([
+      const [summary, cyclones, training, drift, stations] = await Promise.all([
         fetchVerificationSummary(
           {
             region: selectedRegion,
@@ -1167,18 +1255,20 @@ export function createModelLabPanel(): ModelLabController {
         fetchCycloneVerification(undefined, signal),
         fetchTrainingReport(signal).catch(() => null),
         fetchDriftMonitor(signal).catch(() => null),
+        fetchStationEvaluation(undefined, signal).catch(() => null),
       ]);
       if (signal.aborted) return;
       summaryData = summary;
       cycloneData = cyclones;
       trainingReport = training;
       driftMonitor = drift;
+      stationReport = stations;
       isLoading = false;
       render();
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       isLoading = false;
-      loadError = err instanceof Error ? err.message : 'Unable to load verification data.';
+      loadError = err instanceof Error ? err.message : APP_I18N[locale].labLoadError;
       render();
     }
   }
@@ -1201,6 +1291,51 @@ export function createModelLabPanel(): ModelLabController {
     } else if (target.id === 'tr-region-select') {
       selectedTrainingRegion = target.value as TrainingEvalRegion;
       render();
+    } else if (target.id === 'st-var-select') {
+      stationState = {
+        ...stationState,
+        variable: target.value as StationEvalVariable,
+      };
+      render();
+    } else if (target.id === 'st-domain-select') {
+      stationState = {
+        ...stationState,
+        domain: target.value as StationEvalDomain,
+      };
+      render();
+    } else if (target.id === 'st-scatter-model-select') {
+      stationState = {
+        ...stationState,
+        scatterModel: target.value as StationScatterModelKey,
+      };
+      render();
+    }
+  });
+
+  function selectStationFromTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof Element)) return false;
+    const dot = target.closest('[data-station-id]');
+    if (!dot) return false;
+    const stId = dot.getAttribute('data-station-id');
+    if (!stId || stId === stationState.selectedStationId) return false;
+    stationState = { ...stationState, selectedStationId: stId };
+    render();
+    return true;
+  }
+
+  bodyEl?.addEventListener('click', (ev) => {
+    selectStationFromTarget(ev.target);
+  });
+
+  bodyEl?.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    if (selectStationFromTarget(ev.target)) {
+      ev.preventDefault();
+      // Restore keyboard focus to the newly rendered selected station dot
+      const nextDot = bodyEl.querySelector<SVGElement>(
+        `[data-station-id="${CSS.escape(stationState.selectedStationId ?? '')}"]`,
+      );
+      nextDot?.focus();
     }
   });
 

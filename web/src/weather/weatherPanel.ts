@@ -7,6 +7,7 @@ import {
   type WeatherVariable,
 } from '@disaster-globe/shared';
 import { escapeHtml } from '../globeConfig';
+import { APP_I18N, type AppLocale } from '../i18n';
 import { TRAINING_I18N, type NearLocale } from '../near/i18n';
 import {
   CHANGE_DEFAULT_MAX_ABS,
@@ -116,12 +117,16 @@ const DIFF_GRADIENT =
 
 const STALE_RUN_MS = 12 * 60 * 60 * 1000;
 
-export function formatModelRunLabel(manifest: SerializedWeatherRunManifest | null): {
+export function formatModelRunLabel(
+  manifest: SerializedWeatherRunManifest | null,
+  locale: AppLocale = 'en',
+): {
   label: string;
   isStale: boolean;
 } {
+  const s = APP_I18N[locale];
   if (!manifest) {
-    return { label: 'Model run: Unavailable', isStale: false };
+    return { label: s.modelRunUnavailable, isStale: false };
   }
 
   const runDate = manifest.runTime.slice(0, 10);
@@ -132,13 +137,7 @@ export function formatModelRunLabel(manifest: SerializedWeatherRunManifest | nul
   const modelId = manifest.model.toLowerCase() as WeatherModelId;
   const catalog = WEATHER_MODEL_CATALOG[modelId];
   const shortName = catalog?.shortLabel ?? manifest.model.toUpperCase();
-  const kindTag = catalog
-    ? catalog.kind === 'ml'
-      ? 'ML'
-      : catalog.kind === 'hybrid'
-        ? 'Physics + ML correction'
-        : 'Physics'
-    : '';
+  const kindTag = catalog ? s.modelKindLabel[catalog.kind] : '';
 
   return {
     label: `${shortName}${kindTag ? ` (${kindTag})` : ''} · ${runDate} ${cycle}`,
@@ -278,20 +277,21 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
 
   function renderRunBadge(): void {
     if (!runInfoEl) return;
+    const s = APP_I18N[locale];
     if (config.change.enabled) {
       const mLabel = WEATHER_MODEL_CATALOG[config.activeModel].shortLabel;
-      const vSpec = DIFF_MAX_ABS_BY_VAR[config.change.variable];
+      const vLabel = s.stripShortLabel[config.change.variable];
       const refText = changeRefStatus
         ? `${changeRefStatus.nowLabel} − ${changeRefStatus.refLabel}`
         : config.change.reference === 'start'
-          ? 'vs +00h'
+          ? s.refStartShort
           : config.change.reference === 'prev'
-            ? 'vs prev'
-            : 'vs −24h';
+            ? s.refPrevShort
+            : s.ref24hShort;
       const isLoading = modelSwitching || Boolean(changeRefStatus?.loading);
       runInfoEl.innerHTML = `
-        <span class="model-run-text">Change (${escapeHtml(mLabel)}): ${escapeHtml(vSpec.label)} · ${escapeHtml(refText)}</span>
-        ${isLoading ? '<span class="loading-pill">Loading ref…</span>' : ''}
+        <span class="model-run-text">${escapeHtml(s.changeOverTime)} (${escapeHtml(mLabel)}): ${escapeHtml(vLabel)} · ${escapeHtml(refText)}</span>
+        ${isLoading ? `<span class="loading-pill">${escapeHtml(s.loadingRef)}</span>` : ''}
       `;
       return;
     }
@@ -299,19 +299,19 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
     if (config.diff.enabled) {
       const a = WEATHER_MODEL_CATALOG[config.diff.modelA].shortLabel;
       const b = WEATHER_MODEL_CATALOG[config.diff.modelB].shortLabel;
-      const vSpec = DIFF_MAX_ABS_BY_VAR[config.diff.variable];
+      const vLabel = s.stripShortLabel[config.diff.variable];
       runInfoEl.innerHTML = `
-        <span class="model-run-text">Difference: ${escapeHtml(a)} − ${escapeHtml(b)} (${escapeHtml(vSpec.label)})</span>
-        ${modelSwitching ? '<span class="loading-pill">Loading…</span>' : ''}
+        <span class="model-run-text">${escapeHtml(s.differenceMode)}: ${escapeHtml(a)} − ${escapeHtml(b)} (${escapeHtml(vLabel)})</span>
+        ${modelSwitching ? `<span class="loading-pill">${escapeHtml(s.loadingText)}</span>` : ''}
       `;
       return;
     }
 
-    const { label, isStale } = formatModelRunLabel(currentManifest);
+    const { label, isStale } = formatModelRunLabel(currentManifest, locale);
     runInfoEl.innerHTML = `
       <span class="model-run-text">${escapeHtml(label)}</span>
-      ${modelSwitching ? '<span class="loading-pill">Switching…</span>' : ''}
-      ${isStale ? '<span class="stale-badge" title="Latest model run is older than 12 hours">Stale (&gt;12h)</span>' : ''}
+      ${modelSwitching ? `<span class="loading-pill">${escapeHtml(s.loadingText)}</span>` : ''}
+      ${isStale ? `<span class="stale-badge">${escapeHtml(s.staleBadge)}</span>` : ''}
     `;
   }
 
@@ -364,6 +364,7 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
 
   function render(): void {
     if (!bodyEl) return;
+    const s = APP_I18N[locale];
 
     const weatherAvailable = Boolean(currentManifest && currentManifest.frames.length > 0);
     const availableCount = modelsMeta.filter((m) => m.available).length;
@@ -375,13 +376,11 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
       const meta = summaryById.get(id);
       const isSelected = config.activeModel === id;
       const isAvail = meta ? meta.available : id === 'gfs';
-      const kindLabel = desc.kind === 'ml' ? 'ML' : desc.kind === 'hybrid' ? 'Phys+ML' : 'Phys';
+      const kindLabel = s.modelKindChip[desc.kind];
       const kindTitle =
-        desc.kind === 'ml'
-          ? 'Machine-learning'
-          : desc.kind === 'hybrid'
-            ? TRAINING_I18N[locale].gfsMlModelTag
-            : 'Physics-based';
+        desc.kind === 'hybrid'
+          ? TRAINING_I18N[locale].gfsMlModelTag
+          : s.modelKindLong[desc.kind];
       return `
         <button
           type="button"
@@ -394,7 +393,7 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
           <span class="model-seg-top">
             <span class="model-dot" style="background: ${desc.color}"></span>
             <span class="model-seg-name">${escapeHtml(desc.shortLabel)}</span>
-            <span class="model-kind-chip model-kind-${desc.kind}">${kindLabel}</span>
+            <span class="model-kind-chip model-kind-${desc.kind}">${escapeHtml(kindLabel)}</span>
           </span>
           <span class="model-seg-run">${escapeHtml(formatShortRun(meta))}</span>
         </button>
@@ -416,13 +415,8 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
       WEATHER_MODELS.map((id) => {
         const meta = summaryById.get(id);
         const disabled = meta && !meta.available ? 'disabled' : '';
-        const kindTxt =
-          WEATHER_MODEL_CATALOG[id].kind === 'ml'
-            ? 'ML'
-            : WEATHER_MODEL_CATALOG[id].kind === 'hybrid'
-              ? 'Physics + ML'
-              : 'Physics';
-        return `<option value="${id}" ${selected === id ? 'selected' : ''} ${disabled}>${WEATHER_MODEL_CATALOG[id].shortLabel} (${kindTxt})</option>`;
+        const kindTxt = s.modelKindLabel[WEATHER_MODEL_CATALOG[id].kind];
+        return `<option value="${id}" ${selected === id ? 'selected' : ''} ${disabled}>${WEATHER_MODEL_CATALOG[id].shortLabel} (${escapeHtml(kindTxt)})</option>`;
       }).join('');
 
     const diffMaxAbsVal =
@@ -435,29 +429,29 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
         <div class="diff-controls">
           <div class="diff-pair-row">
             <label class="diff-field">
-              <span class="diff-field-label">Model A</span>
-              <select class="diff-select" data-diff="modelA" aria-label="Difference Model A">
+              <span class="diff-field-label">${escapeHtml(s.modelA)}</span>
+              <select class="diff-select" data-diff="modelA" aria-label="${escapeHtml(s.modelA)}">
                 ${diffModelOptions(config.diff.modelA)}
               </select>
             </label>
             <span class="diff-minus" aria-hidden="true">−</span>
             <label class="diff-field">
-              <span class="diff-field-label">Model B</span>
-              <select class="diff-select" data-diff="modelB" aria-label="Difference Model B">
+              <span class="diff-field-label">${escapeHtml(s.modelB)}</span>
+              <select class="diff-select" data-diff="modelB" aria-label="${escapeHtml(s.modelB)}">
                 ${diffModelOptions(config.diff.modelB)}
               </select>
             </label>
           </div>
           <label class="diff-field">
-            <span class="diff-field-label">Variable</span>
-            <select class="diff-select" data-diff="variable" aria-label="Difference variable">
-              <option value="temp" ${config.diff.variable === 'temp' ? 'selected' : ''}>Temperature (°C)</option>
-              <option value="wind" ${config.diff.variable === 'wind' ? 'selected' : ''}>Wind Speed (m/s)</option>
-              <option value="pressure" ${config.diff.variable === 'pressure' ? 'selected' : ''}>Pressure (hPa)</option>
+            <span class="diff-field-label">${escapeHtml(s.variableLabel)}</span>
+            <select class="diff-select" data-diff="variable" aria-label="${escapeHtml(s.variableLabel)}">
+              <option value="temp" ${config.diff.variable === 'temp' ? 'selected' : ''}>${escapeHtml(s.diffVarTemp)}</option>
+              <option value="wind" ${config.diff.variable === 'wind' ? 'selected' : ''}>${escapeHtml(s.diffVarWind)}</option>
+              <option value="pressure" ${config.diff.variable === 'pressure' ? 'selected' : ''}>${escapeHtml(s.diffVarPressure)}</option>
             </select>
           </label>
           <div class="opacity-row">
-            <label class="opacity-label" for="opacity-diff">Opacity</label>
+            <label class="opacity-label" for="opacity-diff">${escapeHtml(s.opacityLabel)}</label>
             <input
               id="opacity-diff"
               class="opacity-slider"
@@ -467,7 +461,7 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
               step="5"
               value="${diffPct}"
               data-diff-opacity="1"
-              aria-label="Difference overlay opacity"
+              aria-label="${escapeHtml(s.opacityLabel)}"
             />
             <span class="opacity-val">${diffPct}%</span>
           </div>
@@ -495,34 +489,34 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
     const changeMaxFmt =
       changeMaxAbsVal < 10 ? changeMaxAbsVal.toFixed(1) : `${Math.round(changeMaxAbsVal)}`;
     const changeRefMetaText = changeRefStatus
-      ? `${changeRefStatus.nowLabel} − ${changeRefStatus.refLabel}${changeRefStatus.loading ? ' (loading…)' : ''}`
+      ? `${changeRefStatus.nowLabel} − ${changeRefStatus.refLabel}${changeRefStatus.loading ? ` (${s.loadingText})` : ''}`
       : config.change.reference === 'start'
-        ? 'Now − +00h'
+        ? s.refStartShort
         : config.change.reference === 'prev'
-          ? 'Now − prev frame'
-          : 'Now − 24h earlier';
+          ? s.refPrevShort
+          : s.ref24hShort;
 
     const changeBodyHtml = config.change.enabled
       ? `
         <div class="diff-controls">
           <div class="diff-field">
-            <span class="diff-field-label">Compare vs</span>
-            <div class="change-ref-segmented" role="group" aria-label="Change over time reference frame">
-              <button type="button" class="seg-mini-btn ${config.change.reference === 'start' ? 'is-active' : ''}" data-change-ref="start" aria-pressed="${String(config.change.reference === 'start')}">+00h (start)</button>
-              <button type="button" class="seg-mini-btn ${config.change.reference === 'prev' ? 'is-active' : ''}" data-change-ref="prev" aria-pressed="${String(config.change.reference === 'prev')}">Prev frame</button>
-              <button type="button" class="seg-mini-btn ${config.change.reference === '24h' ? 'is-active' : ''}" data-change-ref="24h" aria-pressed="${String(config.change.reference === '24h')}">24 h earlier</button>
+            <span class="diff-field-label">${escapeHtml(s.compareVs)}</span>
+            <div class="change-ref-segmented" role="group" aria-label="${escapeHtml(s.compareVs)}">
+              <button type="button" class="seg-mini-btn ${config.change.reference === 'start' ? 'is-active' : ''}" data-change-ref="start" aria-pressed="${String(config.change.reference === 'start')}">${escapeHtml(s.refStart)}</button>
+              <button type="button" class="seg-mini-btn ${config.change.reference === 'prev' ? 'is-active' : ''}" data-change-ref="prev" aria-pressed="${String(config.change.reference === 'prev')}">${escapeHtml(s.refPrev)}</button>
+              <button type="button" class="seg-mini-btn ${config.change.reference === '24h' ? 'is-active' : ''}" data-change-ref="24h" aria-pressed="${String(config.change.reference === '24h')}">${escapeHtml(s.ref24h)}</button>
             </div>
           </div>
           <label class="diff-field">
-            <span class="diff-field-label">Variable</span>
-            <select class="diff-select" data-change="variable" aria-label="Change over time variable">
-              <option value="temp" ${config.change.variable === 'temp' ? 'selected' : ''}>Temperature (°C)</option>
-              <option value="wind" ${config.change.variable === 'wind' ? 'selected' : ''}>Wind Speed (m/s)</option>
-              <option value="pressure" ${config.change.variable === 'pressure' ? 'selected' : ''}>Pressure (hPa)</option>
+            <span class="diff-field-label">${escapeHtml(s.variableLabel)}</span>
+            <select class="diff-select" data-change="variable" aria-label="${escapeHtml(s.variableLabel)}">
+              <option value="temp" ${config.change.variable === 'temp' ? 'selected' : ''}>${escapeHtml(s.diffVarTemp)}</option>
+              <option value="wind" ${config.change.variable === 'wind' ? 'selected' : ''}>${escapeHtml(s.diffVarWind)}</option>
+              <option value="pressure" ${config.change.variable === 'pressure' ? 'selected' : ''}>${escapeHtml(s.diffVarPressure)}</option>
             </select>
           </label>
           <div class="opacity-row">
-            <label class="opacity-label" for="opacity-change">Opacity</label>
+            <label class="opacity-label" for="opacity-change">${escapeHtml(s.opacityLabel)}</label>
             <input
               id="opacity-change"
               class="opacity-slider"
@@ -532,7 +526,7 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
               step="5"
               value="${changePct}"
               data-change-opacity="1"
-              aria-label="Change over time overlay opacity"
+              aria-label="${escapeHtml(s.opacityLabel)}"
             />
             <span class="opacity-val">${changePct}%</span>
           </div>
@@ -544,9 +538,9 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
               <span>+${changeMaxFmt} ${escapeHtml(changeSpec.unit)}</span>
             </div>
             <div class="diff-legend-note">
-              <span>Lower than ref</span>
+              <span>${escapeHtml(s.lowerThanRef)}</span>
               <span data-change-meta="1">${escapeHtml(changeRefMetaText)}</span>
-              <span>Higher than ref</span>
+              <span>${escapeHtml(s.higherThanRef)}</span>
             </div>
           </div>
         </div>
@@ -555,7 +549,7 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
 
     const disastersHtml = `
       <div class="layer-section">
-        <div class="layer-section-label">Hazards &amp; Cyclone Tracks</div>
+        <div class="layer-section-label">${escapeHtml(s.hazardsSectionTitle)}</div>
         <label class="layer-toggle-row">
           <input
             type="checkbox"
@@ -563,8 +557,8 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
             data-layer="disasters"
             ${config.disastersVisible ? 'checked' : ''}
           />
-          <span class="layer-name">Disaster Events</span>
-          <span class="layer-tag">${config.disastersVisible ? 'On' : 'Off'}</span>
+          <span class="layer-name">${escapeHtml(s.disasterEventsLabel)}</span>
+          <span class="layer-tag">${escapeHtml(config.disastersVisible ? s.statusOn : s.statusOff)}</span>
         </label>
         ${
           config.disastersVisible
@@ -580,7 +574,7 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
             ).join('')}
             <span class="track-legend-chip">
               <span class="track-dash-swatch" style="border-color: #f8fafc"></span>
-              Official
+              ${escapeHtml(s.officialTrack)}
             </span>
           </div>
         `
@@ -596,6 +590,7 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
       const disabledByDiff = divergingActive && spec.id !== 'wind';
       const pct = Math.round(state.opacity * 100);
       const isScalar = spec.id !== 'wind';
+      const layerLabel = s.layerNames[spec.id];
       const ticks =
         isScalar && config.contrastMode === 'auto'
           ? formatScalarTicks(spec.id as ScalarContrastVariable, dynamicRanges[spec.id as ScalarContrastVariable])
@@ -605,7 +600,7 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
           ? `
           <div class="layer-details">
             <div class="opacity-row">
-              <label class="opacity-label" for="opacity-${spec.id}">Opacity</label>
+              <label class="opacity-label" for="opacity-${spec.id}">${escapeHtml(s.opacityLabel)}</label>
               <input
                 id="opacity-${spec.id}"
                 class="opacity-slider"
@@ -615,11 +610,11 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
                 step="5"
                 value="${pct}"
                 data-opacity="${spec.id}"
-                aria-label="${escapeHtml(spec.label)} opacity"
+                aria-label="${escapeHtml(layerLabel)} ${escapeHtml(s.opacityLabel)}"
               />
               <span class="opacity-val">${pct}%</span>
             </div>
-            <div class="color-legend" aria-label="${escapeHtml(spec.label)} scale in ${escapeHtml(spec.unit)}">
+            <div class="color-legend" aria-label="${escapeHtml(layerLabel)} scale in ${escapeHtml(spec.unit)}">
               <div class="color-bar" style="background: ${spec.gradient}"></div>
               <div class="color-ticks" ${isScalar ? `data-ticks-for="${spec.id}"` : ''}>
                 <span>${escapeHtml(ticks[0])}</span>
@@ -641,7 +636,7 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
               ${state.enabled ? 'checked' : ''}
               ${weatherAvailable && !disabledByDiff ? '' : 'disabled'}
             />
-            <span class="layer-name">${escapeHtml(spec.label)}</span>
+            <span class="layer-name">${escapeHtml(layerLabel)}</span>
             <span class="layer-unit">${escapeHtml(spec.unit)}</span>
           </label>
           ${legendHtml}
@@ -650,17 +645,17 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
     }).join('');
 
     const pausedNote = config.change.enabled
-      ? '(Paused in Change Mode)'
+      ? s.pausedChangeMode
       : config.diff.enabled
-        ? '(Paused in Diff Mode)'
+        ? s.pausedDiffMode
         : weatherAvailable
           ? ''
-          : '(No run loaded)';
+          : s.noRunLoaded;
 
     bodyEl.innerHTML = `
       <div class="layer-section">
-        <div class="layer-section-label">Forecast Model</div>
-        <div class="model-segmented" role="group" aria-label="Select forecast model">
+        <div class="layer-section-label">${escapeHtml(s.forecastModel)}</div>
+        <div class="model-segmented" role="group" aria-label="${escapeHtml(s.forecastModel)}">
           ${modelButtonsHtml}
         </div>
         ${gfsMlNoteHtml}
@@ -676,8 +671,8 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
               ${config.change.enabled ? 'checked' : ''}
               ${weatherAvailable ? '' : 'disabled'}
             />
-            <span class="layer-name">Change Over Time</span>
-            <span class="layer-tag">${config.change.enabled ? 'Active' : 'Off'}</span>
+            <span class="layer-name">${escapeHtml(s.changeOverTime)}</span>
+            <span class="layer-tag">${escapeHtml(config.change.enabled ? s.statusActive : s.statusOff)}</span>
           </label>
           ${changeBodyHtml}
         </div>
@@ -691,8 +686,8 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
               ${config.diff.enabled ? 'checked' : ''}
               ${availableCount >= 2 ? '' : 'disabled'}
             />
-            <span class="layer-name">Difference Mode (A − B)</span>
-            <span class="layer-tag">${config.diff.enabled ? 'Active' : availableCount >= 2 ? 'Off' : 'Need 2+'}</span>
+            <span class="layer-name">${escapeHtml(s.differenceMode)} (A − B)</span>
+            <span class="layer-tag">${escapeHtml(config.diff.enabled ? s.statusActive : availableCount >= 2 ? s.statusOff : '2+')}</span>
           </label>
           ${diffBodyHtml}
         </div>
@@ -702,24 +697,25 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
 
       <div class="layer-section">
         <div class="layer-section-row">
-          <span class="layer-section-label">Global Weather ${pausedNote}</span>
-          <div class="contrast-segmented" role="group" aria-label="Scalar layer contrast mode">
+          <span class="layer-section-label">${escapeHtml(s.weatherLayersTitle)} ${escapeHtml(pausedNote)}</span>
+          <div class="contrast-segmented" role="group" aria-label="${escapeHtml(s.contrastTitle)}">
             <button
               type="button"
               class="seg-mini-btn ${config.contrastMode === 'fixed' ? 'is-active' : ''}"
               data-contrast="fixed"
               aria-pressed="${String(config.contrastMode === 'fixed')}"
+              title="${escapeHtml(s.contrastHintFixed)}"
             >
-              Fixed
+              ${escapeHtml(s.contrastFixed)}
             </button>
             <button
               type="button"
               class="seg-mini-btn ${config.contrastMode === 'auto' ? 'is-active' : ''}"
               data-contrast="auto"
               aria-pressed="${String(config.contrastMode === 'auto')}"
-              title="Stretch color range to 2nd–98th percentile of current frame (smoothed over time)"
+              title="${escapeHtml(s.contrastHintAuto)}"
             >
-              Auto (2–98%)
+              ${escapeHtml(s.contrastAuto)}
             </button>
           </div>
         </div>

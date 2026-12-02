@@ -1,8 +1,73 @@
-# Disaster Globe — Live 3D Global Hazards & Multi-Model Weather
+# Disaster Globe
 
-An interactive, 60 fps WebGL 3D globe that brings together real-time global natural hazards (USGS earthquakes, GDACS alerts & tropical cyclones, NASA EONET natural events), four global weather forecast models (NOAA GFS, ECMWF IFS, ECMWF AIFS, and a Southeast Asia ML bias-corrected `GFS-ML` model), an in-app forecast verification **Model Lab**, and a privacy-first **Near Me** local hazard inspector — all inside a single self-contained page with zero external popups or links.
+Interactive 60 fps 3D WebGL globe for live global natural hazards, multi-model weather forecasts, and weather-station-verified Southeast Asia ML bias correction.
 
-> **Disclaimer:** Disaster Globe is an **informational and educational project**. It is **not** an official warning system and must **not** be used for life-safety or emergency decision-making. Always follow your national meteorological/disaster authorities and local emergency instructions.
+[![CI](https://github.com/swagduck/ML_natural/actions/workflows/ci.yml/badge.svg)](https://github.com/swagduck/ML_natural/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+![Animated 20-second demo of Disaster Globe rotating across the Pacific and Southeast Asia with live earthquakes, wildfires, GPGPU wind particles, model switching across GFS, IFS, and GFS-ML, Difference Mode over Southeast Asia, and the Model Lab Station Check panel with paired confidence intervals](docs/images/demo.gif)
+
+## What It Is
+
+Disaster Globe is a self-contained web application and Python data/ML pipeline that visualizes real-time global natural hazards alongside four global weather forecast models inside one browser page (zero popups or external redirects, with a full English / Vietnamese language toggle). Alongside the 3D globe, an in-app **Model Lab** scores forecasts against both Copernicus ERA5 reanalysis and real **NOAA GHCNh** surface weather stations so every bias-correction claim can be inspected directly.
+
+### At a Glance
+
+- **What it shows:** Live earthquakes, tropical cyclones (with observed + multi-model vortex tracks), wildfires, volcanoes, floods, and droughts layered over 0.5° global wind particles, 2 m temperature, cloud cover, precipitation, MSLP, Difference Mode (`Model A − Model B`), Change Over Time, and a client-side **Near Me** local hazard inspector.
+- **Data it uses:** USGS Earthquakes, GDACS alerts/tracks, NASA EONET v3, NOAA GFS (AWS Open Data), ECMWF Open Data (IFS & AIFS), Copernicus ERA5 (ARCO-ERA5 & Earthmover AWS), NOAA NCEI GHCNh weather stations, NOAA IBTrACS v04r01, and offline GeoNames `cities15000`.
+- **Models it compares:** NOAA GFS (physics), ECMWF IFS (physics), ECMWF AIFS (ML), and **GFS-ML** (NOAA GFS + a 1.77M-parameter Residual U-Net CNN bias corrector over `0–30°N, 90–130°E`).
+- **How it was verified:** Strict time-based splits (`2022–2024` train, `5`-day gap, `2025-H1` validation, `5`-day gap, `2025-07-01..2026-11-09` untouched 125-day test) scored with 2,000-replicate paired day-level block-bootstrap 95% confidence intervals against **NOAA GHCNh** surface stations (`406` temperature / `369` wind stations, Vietnam focus) and ERA5 reanalysis.
+
+### Headline Verification Results (Real Stations — NOAA GHCNh)
+
+Untouched test period (`2025-07-01` – `2026-11-09`, `125` init days, `00Z`/`12Z` valid times = `07:00`/`19:00` ICT; 2 m temperature elevation-adjusted at `6.5 K/km`; lower RMSE is closer to station observations):
+
+<!-- RESULTS:START -->
+| Model | T2m Box (406 st, °C) | T2m Vietnam (32 st, °C) | Wind Box (369 st, m/s) | Wind Vietnam (7 airports, m/s) |
+| --- | :---: | :---: | :---: | :---: |
+| Raw GFS | `1.863` | `1.577` | `2.283` | `1.808` |
+| **GFS-ML** *(Guarded CNN)* | `1.601` | `1.346` | `2.013` | `1.674` |
+| ECMWF IFS | `1.600` | `1.450` | `2.034` | `1.614` |
+| ECMWF AIFS | `1.493` | `1.201` | `1.891` | `1.486` |
+| Station-Calibrated GFS *(2022–24 bias)* | `1.479` | `1.311` | `1.421` | `1.369` |
+<!-- RESULTS:END -->
+
+`GFS-ML` is closer to station observations than raw GFS across both the Southeast Asia box and Vietnam at validated `00Z`/`12Z` hours.
+It is roughly on par with ECMWF IFS (paired 95% CIs across the full box include zero, and IFS is closer on Vietnam's 7 wind airports) and behind ECMWF AIFS across both variables and domains.
+A simple per-station bias subtraction (`Station-Calibrated GFS`) beat `GFS-ML` at stations, because `GFS-ML` was trained against ERA5 — a gridded reanalysis that is not ground truth and is not independent of station data.
+
+> **Not for Safety Decisions:** Disaster Globe is an **informational and educational project**, **not** an official weather forecast or warning system. Do **not** use it for life-safety, evacuation, aviation, maritime, or emergency decisions. Always follow official advisories from your national meteorological and disaster authorities.
+
+### Known Limitations
+
+- **`06Z`/`18Z` correction switched off by design:** Around `06Z`/`18Z` (`13:00`/`01:00` local ICT), the `GFS-ML` correction tapers to `0` (`cos²(π·h/12)` diurnal weight), returning unmodified raw GFS because those valid hours were outside the training set.
+- **Test valid times are `07:00` and `19:00` local only:** The 125-day test evaluation covers `00Z` and `12Z` valid times (`07:00`/`19:00` ICT) only, so daily maximum and minimum temperatures are not covered.
+- **Vietnam wind verification rests on 7 airports:** Vietnam 10 m wind metrics use only `7` ICAO airport stations because Vietnam WMO SYNOP wind stopped populating in GHCNh after March 2026; the `369`-station SE Asia box is the primary wind sample.
+- **`GFS-ML` wind must not be used for storm hazard communication:** Station-like surface wind (sheltered anemometers) is systematically lower than open-exposure wind, and `GFS-ML` targets smoothed `0.5°` ERA5 wind fields.
+- **Trained on GFS v16-era data (`2022–2024`):** Accuracy may change after upstream GFS upgrades; NOAA's coupled **GFS v17** implementation status is **planned, date unconfirmed** (NWS `PNS 26-29 Updated` on `2026-10-28` shifted the target to late 2027; no formal SCN has been issued).
+
+## What I Learned / What the Verification Found
+
+- **The ERA5 vs. real stations gap:** Getting substantially closer to ERA5 reanalysis did not eliminate station-level bias, because ERA5 itself has systematic warm (`+0.29..+0.53 °C`) and sheltered-wind (`+0.97 m/s`) offsets against surface stations — and assimilates synoptic station reports, so it is not independent ground truth.
+- **Station checks caught an out-of-distribution `06Z`/`18Z` bug:** Evaluating live afternoon (`13:00` ICT) and overnight (`01:00` ICT) frames exposed statistically significant Vietnam afternoon wind degradation (`+0.135 m/s`, CI `[+0.055, +0.214]`) caused by extrapolating unseen `sin_hour = ±1`, prompting the diurnal guard that switches off the correction at `06Z`/`18Z`.
+- **A simple per-station bias baseline beat the ERA5-trained CNN:** Subtracting each station's 2022–2024 mean GFS error (`Station-Calibrated GFS`) beat `GFS-ML` on both temperature and wind at stations because it removes site-specific exposure and terrain offsets directly rather than inheriting ERA5 target offsets.
+- **Day-level block bootstrapping prevented overclaiming:** Resampling entire forecast days (`2,000` replicates) instead of treating spatially correlated stations as independent showed that `GFS-ML`'s `-0.021 m/s` box wind edge over ECMWF IFS was not statistically significant (`95% CI [-0.044, +0.001]`).
+- **Exploratory station-trained LightGBM generalized to unseen stations (not integrated):** Training an exploratory LightGBM directly on 80% of stations (`2022–2024`) and evaluating on 20% completely unseen holdout stations reduced RMSE below the ERA5-trained CNN (`1.432 °C` Box / `1.271 °C` Vietnam for T2m; `1.822 m/s` Box for wind), confirming the ERA5 target was the main bottleneck — kept exploratory and not integrated into the live pipeline.
+
+## Table of Contents
+
+- [Screenshots](#screenshots)
+- [Features](#features)
+- [Architecture](#architecture)
+- [Quick Start](#quick-start)
+- [Southeast Asia ML Bias Correction (`GFS-ML`)](#southeast-asia-ml-bias-correction-gfs-ml)
+- [Testing](#testing)
+- [Performance](#performance)
+- [Project Structure](#project-structure)
+- [Limitations](#limitations)
+- [Privacy ("Near Me")](#privacy-near-me)
+- [How This Was Built](#how-this-was-built)
+- [Acknowledgements & License](#acknowledgements)
 
 ---
 
@@ -85,7 +150,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for collection schemas, indexes
 ### Prerequisites
 
 - **Node.js** `22.x`–`24.x` (pinned in [.nvmrc](.nvmrc): `24`) and **npm** `>= 10`
-- **Python** `3.11.x` (pinned in [.python-version](.python-version): `3.11.9`) — needed for the weather pipeline and ML scripts
+- **Python** `3.11.x` (pinned in [.python-version](.python-version): `3.11`) — needed for the weather pipeline and ML scripts
 - **MongoDB**: either **Docker** (`docker compose up -d`, recommended for local development) or a **MongoDB Atlas** cluster
 
 ### 1. Clone & Install
@@ -104,7 +169,7 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-> **Note for `GFS-ML` inference:** The pre-trained Southeast Asia CNN bundle (`7.03 MB`) is included under `ml/models/`. To run `gfs_ml` in the pipeline, install CPU-only PyTorch (`pip install torch --index-url https://download.pytorch.org/whl/cpu`). If PyTorch or weights are absent, `gfs_ml` disables itself cleanly with a warning while GFS, IFS, and AIFS continue normally.
+> **Note for `GFS-ML` inference:** The pre-trained Southeast Asia CNN weights (`6.76 MB`) and evaluation bundles are included under `ml/models/`. To run `gfs_ml` in the pipeline, install CPU-only PyTorch (`pip install torch --index-url https://download.pytorch.org/whl/cpu`). If PyTorch or weights are absent, `gfs_ml` disables itself cleanly with a warning while GFS, IFS, and AIFS continue normally.
 
 ### 2. Configure Environment
 
@@ -199,15 +264,45 @@ All metrics below measure **closeness to ERA5 reanalysis** (lower RMSE is closer
 
 See [docs/ML_REPORT.md](docs/ML_REPORT.md) for full regional (`se_asia`, `vietnam_land`, `land`, `sea`), lead-time (`+12h..+120h`), seasonal (`DJF/MAM/JJA/SON`), and typhoon case-study breakdowns.
 
-### Reproducing the ML Pipeline
+### Verification Against Real Weather Stations (NOAA GHCNh, `125` Test Days)
+
+ERA5 is a gridded reanalysis — **not** ground truth, and **not independent of surface observations** (it assimilates synoptic station reports). We therefore verified all models directly against surface weather-station observations from **NOAA NCEI GHCNh** (`0–30°N, 90–130°E`; `406` temperature stations with `32` in Vietnam; `369` wind stations where **Vietnam wind rests on only `7` ICAO airports**, because Vietnam WMO SYNOP wind stopped populating in GHCNh after March 2026). Test valid times are `00Z`/`12Z` (`07:00`/`19:00` ICT), so daily max/min temperature is not covered. Temperature is elevation-adjusted at `6.5 K/km`; 95% CIs use 2,000-replicate paired day-level block bootstrap:
+
+| Model | T2m Vietnam (`32` st, `°C`) | T2m Box (`406` st, `°C`) | Wind Box (`369` st, `m/s`) | Wind Vietnam (`7` airports, `m/s`) |
+| --- | :---: | :---: | :---: | :---: |
+| Raw NOAA GFS | `1.577` | `1.863` | `2.283` | `1.808` |
+| Station-Calibrated GFS *(2022–24 bias subtraction)* | **`1.311`** | **`1.479`** | **`1.421`** | **`1.369`** |
+| **GFS-ML (Guarded CNN)** | **`1.346`** | **`1.601`** | **`2.013`** | **`1.674`** |
+| ECMWF IFS | `1.450` | `1.600` | `2.034` | `1.614` |
+| ECMWF AIFS | `1.201` | `1.493` | `1.891` | `1.486` |
+| *ERA5 (Reanalysis reference — not truth, not independent of obs)* | *`1.133`* | *`1.406`* | *`1.997`* | *`1.592`* |
+
+**Paired day-level block-bootstrap RMSE differences for `GFS-ML − Reference` (95% CI, `2,000` replicates; negative = lower station RMSE for `GFS-ML`):**
+
+| Comparison (`GFS-ML − Ref`) | T2m Vietnam (`32` st, `°C`) | T2m Box (`406` st, `°C`) | Wind Box (`369` st, `m/s`) | Wind Vietnam (`7` airports, `m/s`) |
+| --- | :---: | :---: | :---: | :---: |
+| `GFS-ML − Raw GFS` | `-0.231` `[-0.264, -0.198]` | `-0.263` `[-0.281, -0.244]` | `-0.271` `[-0.294, -0.246]` | `-0.134` `[-0.166, -0.104]` |
+| `GFS-ML − Station-Cal GFS` | `+0.036` `[+0.007, +0.065]` | `+0.122` `[+0.107, +0.139]` | `+0.591` `[+0.558, +0.624]` | `+0.305` `[+0.239, +0.370]` |
+| `GFS-ML − ECMWF IFS` | `-0.104` `[-0.140, -0.066]` | `+0.001` `[-0.014, +0.016]` *(n.s.)* | `-0.021` `[-0.044, +0.001]` *(n.s.)* | `+0.060` `[+0.029, +0.088]` |
+| `GFS-ML − ECMWF AIFS` | `+0.145` `[+0.124, +0.167]` | `+0.108` `[+0.097, +0.118]` | `+0.122` `[+0.101, +0.146]` | `+0.188` `[+0.153, +0.222]` |
+
+- **Pre-registered decision rule:** `GFS-ML` is **closer to station observations than raw GFS** for both 2m temperature and 10m wind at validated `00Z`/`12Z` hours (both Vietnam and Box 95% CIs exclude zero below 0). We do **not** claim `GFS-ML` is better or more accurate than ECMWF IFS or ECMWF AIFS: across the full box `GFS-ML` is statistically indistinguishable from IFS on both T2m (`[-0.014, +0.016]`) and wind (`[-0.044, +0.001]`), trails IFS on Vietnam's 7 wind airports (`[+0.029, +0.088]`), and trails AIFS on both variables in both Vietnam and the box.
+- **Simple per-station bias subtraction beat `GFS-ML` at stations:** Subtracting each station's 2022–2024 mean GFS error (`Station-Cal GFS`) achieved lower station RMSE than `GFS-ML` in both Vietnam and the box for T2m and wind. This happens because `GFS-ML` is trained against 0.5° ERA5 targets and inherits systematic ERA5-vs-station target offsets (warm surface offset `+0.29..+0.53 °C` and open-grid wind offset `+0.97 m/s`), whereas per-station bias subtraction removes each station's local offset directly.
+- **Switched off around `06Z`/`18Z` by design:** Testing recent `06Z`/`18Z` (`13:00`/`01:00` ICT) frames uncovered afternoon wind degradation in Vietnam (`+0.135 m/s`, CI `[+0.055, +0.214]`) because `sin_hour = ±1` was unseen in training. Around `06Z`/`18Z`, the `GFS-ML` correction is therefore **switched off by design** via a smooth `cos²(π·h/12)` diurnal validity weight (full correction at validated `00Z`/`12Z`, unmodified raw GFS at `06Z`/`18Z`), and the model is labeled **"Corrected only where validated"** in the UI.
+- **Wind hazard caution:** Station-like wind (sheltered surface anemometers) is systematically lower than open-exposure wind, and `GFS-ML` targets smoothed 0.5° ERA5 wind; **`GFS-ML` wind must not be used for storm hazard communication.** See [docs/ML_REPORT.md](docs/ML_REPORT.md#8-milestone-6-verification-against-real-weather-stations-noaa-ghcnh) for full details and the experimental station-trained LightGBM spatial-holdout study.
+
+### Reproducing the ML & Station Verification Pipeline
 
 ```bash
 pip install -r requirements-ml.txt
 # Plus PyTorch (see requirements-ml.txt for CPU vs CUDA 12.6 wheel commands)
 
-npm run ml:build-dataset   # Downloads GFS + ERA5 into ml/data/ (~201 MB)
-npm run ml:train           # Trains 3-level Residual U-Net CNN (~2 min on RTX 3050 GPU; slower on CPU)
-npm run ml:evaluate        # Runs full test-set evaluation, bootstrap CIs & gate check
+npm run ml:build-dataset         # Downloads GFS + ERA5 into ml/data/ (~201 MB)
+npm run ml:train                 # Trains 3-level Residual U-Net CNN (~2 min on RTX 3050 GPU; slower on CPU)
+npm run ml:evaluate              # Runs full ERA5 test-set evaluation, bootstrap CIs & gate check
+python -m ml.stations_io         # Downloads & QCs NOAA GHCNh stations into gitignored ml/data/stations/ (~44 MB)
+python -m ml.evaluate_stations   # Runs GHCNh station verification, bootstraps & operational archive check
+python -m ml.train_station_lgbm --merge-into-report  # Optional Part C spatial-holdout experiment
 ```
 
 ---
@@ -244,13 +339,13 @@ Design constraints maintained across every feature: ~30 draw-call budget, zero h
 
 ```text
 .
-├── .github/                  # GitHub Actions CI, Dependabot, PR template
+├── .github/                  # GitHub Actions CI, Dependabot, issue & PR templates
 ├── docs/
 │   ├── ARCHITECTURE.md       # System architecture, MongoDB indexes, WebGL stack
-│   ├── ML_REPORT.md          # Full SE Asia ML training & verification report
-│   └── images/               # Compressed README screenshots (<200 KB each)
+│   ├── ML_REPORT.md          # Full SE Asia ML & GHCNh station verification report
+│   └── images/               # Demo GIF, 1280×640 social preview, and README screenshots
 ├── ml/
-│   ├── models/               # Committed production GFS-ML bundle (7.03 MB) + model card
+│   ├── models/               # Committed GFS-ML weights (6.76 MB) + ERA5/GHCNh reports + model card
 │   ├── tests/                # Offline ML unit tests (leakage, splits, storm guard, fallback)
 │   └── *.py                  # Dataset builder, LightGBM & U-Net CNN trainers, evaluator, inference
 ├── pipeline/
@@ -281,11 +376,11 @@ Design constraints maintained across every feature: ~30 draw-call budget, zero h
 
 Please read these limitations plainly before interpreting any forecast or verification chart:
 
-1. **ERA5 is a reanalysis, not ground station observations:** All Model Lab and Training Report comparisons against ERA5 measure **closeness to ERA5**, not proof of closeness to reality or local anemometer/thermometer readings. ERA5 also smooths intense tropical cyclone peak winds relative to higher-resolution NWP models and best-track reconnaissance.
-2. **GFS v16 training regime & model drift:** `GFS-ML` was trained strictly on NOAA GFS v16-era runs (`2022–2024`). Its bias patterns may change after major GFS upgrades — NOAA's coupled **GFS v17** upgrade is planned with an unconfirmed implementation date (NWS Public Information Statement `PNS 26-29 Updated` in Oct 2026 revised the target to late 2027; no formal SCN yet). Monitor the rolling 14d/30d drift panel in Model Lab after upstream model updates.
-3. **Extreme-wind damping & storm guard trade-off:** Regression models trained with MSE damp rare extremes. On the windiest 5% of test points (`≥ 10.0 m/s`), the unguarded U-Net CNN showed `-1.31 m/s` bias vs ERA5. Enabling the high-wind storm guard (`14–20 m/s`) reduces extreme bias to `-1.15 m/s` and preserves typhoon-core wind maxima above `20 m/s`, at the cost of `+5.08%` overall wind RMSE (`1.157 → 1.216 m/s`).
-4. **0.5° (~50 km) point-probe grid precision:** Global display grids and the point-probe / Near Me weather sampler operate at `0.5°` (~50 km at the equator), which cannot resolve microclimates, narrow mountain valleys, or sub-grid urban heat islands.
-5. **Upstream feed delays & availability:** USGS, GDACS, NASA EONET, NOAA GFS, ECMWF Open Data, and ARCO-ERA5 can be delayed, incomplete, or temporarily unavailable. Recent ERA5 dates (~2–3 months) reflect provisional **ERA5T** fields subject to minor consolidation revisions.
+1. **ERA5 is a reanalysis, not ground truth, and is not independent of surface observations:** ERA5 assimilates synoptic surface station reports; all Model Lab and Training Report comparisons against ERA5 measure **closeness to ERA5**, not proof of greater accuracy against reality or against ECMWF IFS/AIFS. ERA5 also smooths intense tropical cyclone peak winds relative to higher-resolution NWP models and best-track reconnaissance.
+2. **Station-verification scope & simple per-station bias baseline:** Against NOAA GHCNh stations at validated `00Z`/`12Z` hours, `GFS-ML` is closer to station observations than raw GFS, **but a simple per-station bias subtraction (`Station-Cal GFS`) beat `GFS-ML`** because `GFS-ML` inherits ERA5's systematic grid-to-station target offsets. Around `06Z`/`18Z` (`13:00`/`01:00` ICT), the `GFS-ML` correction is **switched off by design** (reverting to unmodified raw GFS). Vietnam 10 m wind verification rests on only **7 ICAO airports** (SYNOP wind paused in GHCNh after March 2026).
+3. **Do not use `GFS-ML` wind for storm hazard communication:** Station-like surface wind (sheltered anemometers) is systematically lower than open-exposure wind, and MSE-trained grid models damp extremes (`-1.31 m/s` unguarded bias on top-5% ERA5 wind; `-1.15 m/s` with the `14–20 m/s` storm guard, at a `+5.08%` overall ERA5 wind RMSE trade-off). **`GFS-ML` wind must not be used for storm hazard communication.**
+4. **GFS v16 training regime & model drift:** `GFS-ML` was trained strictly on NOAA GFS v16-era runs (`2022–2024`). Its bias patterns may change after major GFS upgrades — NOAA's coupled **GFS v17** upgrade is planned with an unconfirmed implementation date (NWS Public Information Statement `PNS 26-29 Updated` in Oct 2026 revised the target to late 2027; no formal SCN yet). Monitor the rolling 14d/30d drift panel in Model Lab after upstream model updates.
+5. **0.5° (~50 km) point-probe grid precision & upstream feed delays:** Global display grids and the point-probe / Near Me weather sampler operate at `0.5°` (~50 km at the equator), which cannot resolve microclimates or valleys. Upstream feeds (USGS, GDACS, NASA EONET, NOAA GFS, ECMWF Open Data, ARCO-ERA5) can be delayed or temporarily unavailable; recent ARCO-ERA5 months (~2–3 months) reflect provisional **ERA5T** fields.
 
 ---
 
@@ -314,7 +409,7 @@ I defined the scope, directed the work milestone by milestone, reviewed every re
 ## Roadmap
 
 - Self-host verified NASA Visible Earth (Black Marble / SRTM) textures and replace the runtime CDN starfield with a procedural WebGL starfield shader (see [DATA_SOURCES.md](DATA_SOURCES.md)).
-- Add station-observation verification (e.g., ISD / SYNOP ground stations) alongside ERA5 reanalysis in Model Lab.
+- Extend `GFS-ML` training to 6-hourly valid times (`00Z`/`06Z`/`12Z`/`18Z`) so diurnal extremes are covered alongside the existing NOAA GHCNh station verification.
 - Expand regional bias-correction evaluation and automatic retraining workflow ahead of NOAA GFS v17.
 - Optional headless WebGL / Playwright nightly workflow for automated visual regression checks.
 
@@ -322,7 +417,7 @@ I defined the scope, directed the work milestone by milestone, reviewed every re
 
 ## Acknowledgements
 
-- **Data Providers:** NOAA National Weather Service (GFS via AWS NODD), European Centre for Medium-Range Weather Forecasts (ECMWF Open Data IFS & AIFS, CC BY 4.0), Copernicus Climate Change Service (ERA5 via Google Cloud ARCO-ERA5 and Earthmover AWS Open Data), U.S. Geological Survey (USGS Earthquake Hazards Program), Global Disaster Alert and Coordination System (GDACS — EC-JRC / UN-OCHA), NASA EONET v3, NOAA NCEI IBTrACS v04r01, and GeoNames (`cities15000`, CC BY 4.0). Full attribution and terms are documented in [DATA_SOURCES.md](DATA_SOURCES.md).
+- **Data Providers:** NOAA National Weather Service (GFS via AWS NODD), European Centre for Medium-Range Weather Forecasts (ECMWF Open Data IFS & AIFS, CC BY 4.0), Copernicus Climate Change Service (ERA5 via Google Cloud ARCO-ERA5 and Earthmover AWS Open Data), NOAA NCEI (GHCNh surface stations and IBTrACS v04r01), U.S. Geological Survey (USGS Earthquake Hazards Program), Global Disaster Alert and Coordination System (GDACS — EC-JRC / UN-OCHA), NASA EONET v3, and GeoNames (`cities15000`, CC BY 4.0). Full attribution and terms are documented in [DATA_SOURCES.md](DATA_SOURCES.md).
 - **Open-Source Libraries:** Three.js, `globe.gl`, `three-globe`, Fastify, MongoDB Node Driver, Vite, Vitest, PyTorch, LightGBM, `gribberish`, `xarray`, `zarr`, `icechunk`, `numpy`, and `scipy`. Complete license audit in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 ---

@@ -1,4 +1,5 @@
 import type { EventSeverity, SerializedEvent } from '@disaster-globe/shared';
+import { APP_I18N, type AppLocale } from './i18n';
 import { getDisasterIconSvg, getDisasterTypeMeta } from './icons';
 
 export interface SeverityDisplay {
@@ -68,35 +69,36 @@ export function escapeHtml(value: string): string {
     .replaceAll("'", '&#39;');
 }
 
-export function formatRelativeTime(isoDate: string): string {
+export function formatRelativeTime(isoDate: string, locale: AppLocale = 'en'): string {
+  const s = APP_I18N[locale];
   const timestamp = Date.parse(isoDate);
   if (Number.isNaN(timestamp)) {
-    return 'Unknown time';
+    return s.unknownTime;
   }
 
   const diffSeconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
   if (diffSeconds < 60) {
-    return `${diffSeconds}s ago`;
+    return s.relSecAgo(diffSeconds);
   }
   const diffMinutes = Math.floor(diffSeconds / 60);
   if (diffMinutes < 60) {
-    return `${diffMinutes}m ago`;
+    return s.relMinAgo(diffMinutes);
   }
   const diffHours = Math.floor(diffMinutes / 60);
   if (diffHours < 24) {
     const remMinutes = diffMinutes % 60;
-    return remMinutes > 0 ? `${diffHours}h ${remMinutes}m ago` : `${diffHours}h ago`;
+    return s.relHourAgo(diffHours, remMinutes);
   }
   const diffDays = Math.floor(diffHours / 24);
-  return `${diffDays}d ago`;
+  return s.relDayAgo(diffDays);
 }
 
-export function formatAbsoluteTime(isoDate: string): string {
+export function formatAbsoluteTime(isoDate: string, locale: AppLocale = 'en'): string {
   const parsed = new Date(isoDate);
   if (Number.isNaN(parsed.getTime())) {
-    return 'Unknown';
+    return APP_I18N[locale].unknown;
   }
-  return parsed.toLocaleString(undefined, {
+  return parsed.toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-US', {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -138,32 +140,35 @@ export function getEventKey(event: SerializedEvent): string {
   return event.id ?? `${event.source}:${event.sourceId}`;
 }
 
-export function formatEventTooltip(event: SerializedEvent): string {
+export function formatEventTooltip(event: SerializedEvent, locale: AppLocale = 'en'): string {
+  const s = APP_I18N[locale];
   const sev = getSeverityDisplay(event.severity);
+  const sevLabel = s.severityLabel[event.severity] ?? sev.label;
   const typeMeta = getDisasterTypeMeta(event.type);
+  const typeLabel = s.typeSingular[event.type] ?? typeMeta.label;
   const metric = getPrimaryMetricBadge(event);
-  const relative = formatRelativeTime(event.startTime);
-  const absolute = formatAbsoluteTime(event.startTime);
+  const relative = formatRelativeTime(event.startTime, locale);
+  const absolute = formatAbsoluteTime(event.startTime, locale);
 
   return `
     <div class="eq-tooltip">
       <div class="eq-tooltip-type" style="color: ${typeMeta.accent}">
         ${getDisasterIconSvg(event.type, 14)}
-        <span>${escapeHtml(typeMeta.label)}</span>
+        <span>${escapeHtml(typeLabel)}</span>
       </div>
       <div class="eq-tooltip-title">${escapeHtml(event.title)}</div>
       <div class="eq-tooltip-row">
         <span class="eq-tooltip-mag">${metric ? escapeHtml(metric) : escapeHtml(event.props?.country || formatCoordinates(event.geometry.coordinates))}</span>
         <span class="eq-tooltip-sev" style="color: ${sev.color}">
           <span class="eq-tooltip-dot" style="background: ${sev.color}"></span>
-          ${sev.label} (${sev.level})
+          ${escapeHtml(sevLabel)} (${sev.level})
         </span>
       </div>
       <div class="eq-tooltip-row">
         <span>${escapeHtml(absolute)}</span>
         <span>${escapeHtml(relative)}</span>
       </div>
-      <div class="eq-tooltip-cta">Click to inspect details</div>
+      <div class="eq-tooltip-cta">${escapeHtml(s.tooltipClickInspect)}</div>
     </div>
   `;
 }

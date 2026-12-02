@@ -363,4 +363,39 @@ describe('Multi-model weather & verification API endpoints', () => {
     expect(body.trackedStorms).toHaveLength(1);
     expect(body.trackedStorms[0].models[0].model).toBe('ifs');
   });
+
+  it('validates GET /api/verification/stations query params and serves only aggregated metrics', async () => {
+    // Reject invalid query values and non-string operator injection attempts
+    expect(
+      (await app.inject({ method: 'GET', url: '/api/verification/stations?variable=precip' })).statusCode,
+    ).toBe(400);
+    expect(
+      (await app.inject({ method: 'GET', url: '/api/verification/stations?region=mars' })).statusCode,
+    ).toBe(400);
+    expect(
+      (await app.inject({ method: 'GET', url: '/api/verification/stations?stationId=../../etc/passwd' })).statusCode,
+    ).toBe(400);
+    expect(
+      (await app.inject({ method: 'GET', url: '/api/verification/stations?includeScatter=maybe' })).statusCode,
+    ).toBe(400);
+
+    // Valid request returns either 200 (when precomputed JSON exists) or 404 (cleanly before generation)
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/verification/stations?variable=t2m&region=vietnam&includeScatter=false',
+    });
+    expect([200, 404]).toContain(res.statusCode);
+    if (res.statusCode === 200) {
+      const payload = res.json<Record<string, unknown>>();
+      expect(payload).toHaveProperty('variables');
+      expect(payload).toHaveProperty('localTimeLimitationNote');
+      const vars = payload.variables as Record<string, Record<string, unknown>>;
+      expect(vars).toHaveProperty('t2m');
+      expect(vars).not.toHaveProperty('wind');
+      expect(vars.t2m).not.toHaveProperty('scatterByStation');
+      // Must never expose raw observation arrays or raw timestamps
+      const serialized = JSON.stringify(payload);
+      expect(serialized).not.toContain('timestamps');
+    }
+  });
 });

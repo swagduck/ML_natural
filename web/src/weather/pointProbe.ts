@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { PointProbeResult } from './weatherTextureManager';
 import { escapeHtml, formatCoordinates } from '../globeConfig';
+import { APP_I18N, type AppLocale } from '../i18n';
 
 const RAD2DEG = 180 / Math.PI;
 
@@ -61,7 +62,8 @@ export function createGlobeSurfacePicker(globeRadius: number): GlobeSurfacePicke
   };
 }
 
-export function formatPointProbeHtml(probe: PointProbeResult): string {
+export function formatPointProbeHtml(probe: PointProbeResult, locale: AppLocale = 'en'): string {
+  const s = APP_I18N[locale];
   const rows: string[] = [];
 
   if (probe.change) {
@@ -74,11 +76,11 @@ export function formatPointProbeHtml(probe: PointProbeResult): string {
         <span class="probe-val">${c.valueNow.toFixed(1)} ${escapeHtml(c.unit)}</span>
       </div>
       <div class="probe-row">
-        <span class="probe-label">Ref (${escapeHtml(c.refLabel)})</span>
+        <span class="probe-label">${escapeHtml(s.probeRef)} (${escapeHtml(c.refLabel)})</span>
         <span class="probe-val">${c.valueRef.toFixed(1)} ${escapeHtml(c.unit)}</span>
       </div>
       <div class="probe-row">
-        <span class="probe-label">Change</span>
+        <span class="probe-label">${escapeHtml(s.probeChange)}</span>
         <span class="probe-val" style="color: ${deltaColor}">${sign}${c.delta.toFixed(1)} ${escapeHtml(c.unit)}</span>
       </div>
     `);
@@ -106,7 +108,7 @@ export function formatPointProbeHtml(probe: PointProbeResult): string {
   if (probe.wind) {
     rows.push(`
       <div class="probe-row">
-        <span class="probe-label">Wind (10m)</span>
+        <span class="probe-label">${escapeHtml(s.probeWind)}</span>
         <span class="probe-val">${probe.wind.speedMs.toFixed(1)} m/s <span class="probe-sub">(${Math.round(probe.wind.speedKt)} kt ${probe.wind.compass})</span></span>
       </div>
     `);
@@ -115,7 +117,7 @@ export function formatPointProbeHtml(probe: PointProbeResult): string {
   if (probe.tempC !== undefined) {
     rows.push(`
       <div class="probe-row">
-        <span class="probe-label">Temp (2m)</span>
+        <span class="probe-label">${escapeHtml(s.probeTemp)}</span>
         <span class="probe-val">${probe.tempC.toFixed(1)} °C</span>
       </div>
     `);
@@ -124,7 +126,7 @@ export function formatPointProbeHtml(probe: PointProbeResult): string {
   if (probe.cloudPct !== undefined) {
     rows.push(`
       <div class="probe-row">
-        <span class="probe-label">Cloud Cover</span>
+        <span class="probe-label">${escapeHtml(s.probeClouds)}</span>
         <span class="probe-val">${Math.round(probe.cloudPct)}%</span>
       </div>
     `);
@@ -133,7 +135,7 @@ export function formatPointProbeHtml(probe: PointProbeResult): string {
   if (probe.precipMmH !== undefined) {
     rows.push(`
       <div class="probe-row">
-        <span class="probe-label">Precipitation</span>
+        <span class="probe-label">${escapeHtml(s.probePrecip)}</span>
         <span class="probe-val">${probe.precipMmH < 0.05 ? '0.0' : probe.precipMmH.toFixed(1)} mm/h</span>
       </div>
     `);
@@ -142,7 +144,7 @@ export function formatPointProbeHtml(probe: PointProbeResult): string {
   if (probe.pressureHpa !== undefined) {
     rows.push(`
       <div class="probe-row">
-        <span class="probe-label">MSLP</span>
+        <span class="probe-label">${escapeHtml(s.probeMslp)}</span>
         <span class="probe-val">${probe.pressureHpa.toFixed(1)} hPa</span>
       </div>
     `);

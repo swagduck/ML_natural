@@ -1,5 +1,6 @@
 import type { EventSeverity, EventStats, EventType, SerializedEvent } from '@disaster-globe/shared';
 import type { TimeRangeOption } from './api';
+import { APP_I18N, type AppLocale } from './i18n';
 import { getDisasterIconSvg, getDisasterTypeMeta } from './icons';
 import {
   SEVERITY_DISPLAY,
@@ -24,6 +25,7 @@ export interface SidebarController {
   setSelectedKey(key: string | null): void;
   setStatus(state: 'loading' | 'live' | 'error', errorMessage?: string): void;
   setAutoRotate(enabled: boolean): void;
+  setLocale(locale: AppLocale): void;
   getAllEvents(): SerializedEvent[];
   getFilteredEvents(): SerializedEvent[];
   getSelectedType(): EventType | 'all';
@@ -63,9 +65,21 @@ export function createSidebar(callbacks: SidebarCallbacks): SidebarController {
   let searchQuery = '';
   let activeTimeRange: TimeRangeOption = 'active';
   let selectedKey: string | null = null;
+  let locale: AppLocale = 'en';
+  let autoRotateEnabled = true;
+  let lastUpdatedMs: number | null = null;
 
-  // Render severity legend once
-  if (legendListEl) {
+  function formatUpdatedTime(ms: number): string {
+    return new Date(ms).toLocaleTimeString(locale === 'vi' ? 'vi-VN' : 'en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+  }
+
+  function renderSeverityLegend(): void {
+    if (!legendListEl) return;
+    const s = APP_I18N[locale];
     const levels: EventSeverity[] = [0, 1, 2, 3];
     legendListEl.innerHTML = levels
       .map((level) => {
@@ -73,12 +87,39 @@ export function createSidebar(callbacks: SidebarCallbacks): SidebarController {
         return `
           <li class="legend-item">
             <span class="legend-swatch" style="background: ${meta.color}; box-shadow: 0 0 6px ${meta.color}88"></span>
-            <span>${meta.label}</span>
+            <span>${escapeHtml(s.severityLabel[level])}</span>
           </li>
         `;
       })
       .join('');
   }
+
+  function syncStaticSidebarTexts(): void {
+    const s = APP_I18N[locale];
+    if (searchInput) searchInput.placeholder = s.searchPlaceholder;
+    if (rotateToggleBtn) {
+      rotateToggleBtn.textContent = autoRotateEnabled ? s.rotateOn : s.rotateOff;
+    }
+    if (timeRangeGroup) {
+      const rangeLabels: Record<TimeRangeOption, string> = {
+        active: s.rangeActive,
+        '24h': s.range24h,
+        '7d': s.range7d,
+        '30d': s.range30d,
+      };
+      for (const btn of timeRangeGroup.querySelectorAll<HTMLButtonElement>('button[data-range]')) {
+        const key = btn.dataset.range as TimeRangeOption | undefined;
+        if (key && rangeLabels[key]) btn.textContent = rangeLabels[key];
+      }
+    }
+    if (lastUpdatedEl) {
+      lastUpdatedEl.textContent =
+        lastUpdatedMs !== null ? s.updatedAt(formatUpdatedTime(lastUpdatedMs)) : s.syncing;
+    }
+    renderSeverityLegend();
+  }
+
+  syncStaticSidebarTexts();
 
   rotateToggleBtn?.addEventListener('click', () => {
     callbacks.onToggleAutoRotate();
@@ -167,6 +208,7 @@ export function createSidebar(callbacks: SidebarCallbacks): SidebarController {
     const totalCount = Array.from(counts.values()).reduce((sum, n) => sum + n, 0);
     const sortedTypes = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
 
+    const s = APP_I18N[locale];
     const allChipHtml = `
       <button
         type="button"
@@ -174,7 +216,7 @@ export function createSidebar(callbacks: SidebarCallbacks): SidebarController {
         data-type="all"
         aria-pressed="${selectedType === 'all'}"
       >
-        <span>All</span>
+        <span>${escapeHtml(s.filterAll)}</span>
         <span class="chip-count">${totalCount}</span>
       </button>
     `;
@@ -183,6 +225,7 @@ export function createSidebar(callbacks: SidebarCallbacks): SidebarController {
       .map(([type, count]) => {
         const meta = getDisasterTypeMeta(type);
         const active = selectedType === type;
+        const pluralLabel = s.typePlural[type] ?? meta.pluralLabel;
         return `
           <button
             type="button"
@@ -192,7 +235,7 @@ export function createSidebar(callbacks: SidebarCallbacks): SidebarController {
             style="--chip-accent: ${meta.accent}"
           >
             <span class="chip-icon" style="color: ${meta.accent}">${getDisasterIconSvg(type, 13)}</span>
-            <span>${escapeHtml(meta.pluralLabel)}</span>
+            <span>${escapeHtml(pluralLabel)}</span>
             <span class="chip-count">${count}</span>
           </button>
         `;
@@ -204,12 +247,13 @@ export function createSidebar(callbacks: SidebarCallbacks): SidebarController {
 
   function renderEventList(): void {
     if (!eventListEl) return;
+    const s = APP_I18N[locale];
 
     eventByKey.clear();
     if (filteredEvents.length === 0) {
       eventListEl.innerHTML = `
         <div class="list-empty">
-          <p>No active events match your current filters.</p>
+          <p>${escapeHtml(s.noMatchingEvents)}</p>
         </div>
       `;
       return;
@@ -239,6 +283,7 @@ export function createSidebar(callbacks: SidebarCallbacks): SidebarController {
     eventListEl.innerHTML = sortedGroups
       .map(({ type, items }) => {
         const meta = getDisasterTypeMeta(type);
+        const pluralLabel = s.typePlural[type] ?? meta.pluralLabel;
         const visibleItems = items.slice(0, MAX_ROWS_PER_GROUP);
         const truncatedCount = items.length - visibleItems.length;
         const rowsHtml = visibleItems
@@ -248,7 +293,7 @@ export function createSidebar(callbacks: SidebarCallbacks): SidebarController {
             const sevColor = getSeverityColor(ev.severity);
             const metric = getPrimaryMetricBadge(ev);
             const country = ev.props?.country?.trim();
-            const relativeTime = formatRelativeTime(ev.startTime);
+            const relativeTime = formatRelativeTime(ev.startTime, locale);
 
             return `
               <button
@@ -275,14 +320,14 @@ export function createSidebar(callbacks: SidebarCallbacks): SidebarController {
 
         const overflowNote =
           truncatedCount > 0
-            ? `<p class="group-overflow">Showing top ${visibleItems.length} by severity (+${truncatedCount.toLocaleString()} more — search to narrow)</p>`
+            ? `<p class="group-overflow">${escapeHtml(s.groupOverflow(visibleItems.length, truncatedCount))}</p>`
             : '';
 
         return `
-          <section class="event-group" aria-label="${escapeHtml(meta.pluralLabel)}">
+          <section class="event-group" aria-label="${escapeHtml(pluralLabel)}">
             <header class="event-group-header">
               <span class="group-icon" style="color: ${meta.accent}">${getDisasterIconSvg(type, 15)}</span>
-              <h2 class="group-title">${escapeHtml(meta.pluralLabel)}</h2>
+              <h2 class="group-title">${escapeHtml(pluralLabel)}</h2>
               <span class="group-count">${items.length}</span>
             </header>
             <div class="event-group-items">${rowsHtml}${overflowNote}</div>
@@ -293,6 +338,7 @@ export function createSidebar(callbacks: SidebarCallbacks): SidebarController {
   }
 
   function applyFiltersAndRender(): void {
+    const s = APP_I18N[locale];
     filteredEvents = allEvents.filter((ev) => {
       if (selectedType !== 'all' && ev.type !== selectedType) {
         return false;
@@ -304,6 +350,8 @@ export function createSidebar(callbacks: SidebarCallbacks): SidebarController {
           ev.props?.country ?? '',
           typeMeta.label,
           typeMeta.pluralLabel,
+          s.typeSingular[ev.type] ?? '',
+          s.typePlural[ev.type] ?? '',
           formatSourceName(ev.source),
         ]
           .join(' ')
@@ -323,6 +371,7 @@ export function createSidebar(callbacks: SidebarCallbacks): SidebarController {
     }
     pendingRenderRaf = window.requestAnimationFrame(() => {
       pendingRenderRaf = 0;
+      const curS = APP_I18N[locale];
       renderTypeChips();
       renderEventList();
 
@@ -334,9 +383,11 @@ export function createSidebar(callbacks: SidebarCallbacks): SidebarController {
         const shown = filteredEvents.length;
         const total = allEvents.length;
         statusSummary.textContent =
-          shown === total
-            ? `${total.toLocaleString()} active global events`
-            : `Showing ${shown.toLocaleString()} of ${total.toLocaleString()} active events`;
+          total === 0
+            ? curS.loadingFeeds
+            : shown === total
+              ? curS.activeGlobalEvents(total)
+              : curS.showingFilteredEvents(shown, total);
       }
     });
   }
@@ -345,12 +396,9 @@ export function createSidebar(callbacks: SidebarCallbacks): SidebarController {
     setEvents(events: SerializedEvent[], stats?: EventStats | null): void {
       allEvents = events;
       serverStats = stats ?? null;
+      lastUpdatedMs = Date.now();
       if (lastUpdatedEl) {
-        lastUpdatedEl.textContent = `Updated ${new Date().toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-        })}`;
+        lastUpdatedEl.textContent = APP_I18N[locale].updatedAt(formatUpdatedTime(lastUpdatedMs));
       }
       applyFiltersAndRender();
     },
@@ -367,7 +415,7 @@ export function createSidebar(callbacks: SidebarCallbacks): SidebarController {
       if (errorBanner) {
         if (state === 'error' && errorMessage) {
           errorBanner.hidden = false;
-          errorBanner.textContent = `API error: ${errorMessage}`;
+          errorBanner.textContent = `${APP_I18N[locale].apiErrorPrefix}: ${errorMessage}`;
         } else {
           errorBanner.hidden = true;
           errorBanner.textContent = '';
@@ -376,9 +424,18 @@ export function createSidebar(callbacks: SidebarCallbacks): SidebarController {
     },
 
     setAutoRotate(enabled: boolean): void {
+      autoRotateEnabled = enabled;
       if (!rotateToggleBtn) return;
+      const s = APP_I18N[locale];
       rotateToggleBtn.setAttribute('aria-pressed', String(enabled));
-      rotateToggleBtn.textContent = `Rotate: ${enabled ? 'On' : 'Off'}`;
+      rotateToggleBtn.textContent = enabled ? s.rotateOn : s.rotateOff;
+    },
+
+    setLocale(next: AppLocale): void {
+      if (locale === next) return;
+      locale = next;
+      syncStaticSidebarTexts();
+      applyFiltersAndRender();
     },
 
     getAllEvents: () => allEvents,
