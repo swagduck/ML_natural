@@ -87,7 +87,7 @@ def get_peak_rss_mb() -> float:
             counters = PROCESS_MEMORY_COUNTERS()
             counters.cb = ctypes.sizeof(PROCESS_MEMORY_COUNTERS)
             handle = ctypes.windll.kernel32.GetCurrentProcess()
-            if ctypes.windll.psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
+            if ctypes.windll.kernel32.K32GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
                 return round(float(counters.PeakWorkingSetSize) / (1024 * 1024), 1)
         else:
             import resource
@@ -198,6 +198,22 @@ def _train_lgbm_model(
 def _append_cycle_features(X: np.ndarray, cycle_utc: np.ndarray) -> np.ndarray:
     ang = (2.0 * math.pi / 24.0) * cycle_utc.astype(np.float32)
     return np.column_stack([X, np.sin(ang).astype(np.float32), np.cos(ang).astype(np.float32)]).astype(np.float32)
+
+
+def _select_feature_matrix(
+    split_data: dict[str, np.ndarray],
+    mask: np.ndarray,
+    feature_names: Sequence[str],
+    use_cycle: bool = False,
+) -> np.ndarray:
+    """Extracts exact named feature columns from a split .npz dict (optional cycle append)."""
+    avail = [str(x) for x in split_data["feature_names"].tolist()]
+    base_names = [f for f in feature_names if f not in M7_CYCLE_ABLATION_FEATURES]
+    cols = [avail.index(f) for f in base_names]
+    X_sub = np.ascontiguousarray(split_data["X"][mask][:, cols], dtype=np.float32)
+    if use_cycle:
+        return _append_cycle_features(X_sub, split_data["cycle_utc"][mask])
+    return X_sub
 
 
 def run_ablation(catalog: dict[str, Any]) -> dict[str, Any]:
@@ -392,8 +408,12 @@ def run_tune_val(catalog: dict[str, Any]) -> dict[str, Any]:
     tr = _load_split_npz("train")
     va = _load_split_npz("val")
 
-    # Check if cycle-hour ablation recommended keeping cycle features
+    # Feature selection from Step 2 & Step 4 validation-only ablations:
+    # - cycle_hour dropped (no validation gain)
+    # - RH 2m kept for t2m (-0.0394 C in 5-fold unseen-station S2 spatial validation on 2025-H1);
+    #   dropped for wind (all extra vars degraded wind val RMSE).
     use_cycle_by_var = {"t2m": False, "wind": False}
+    extra_vars_by_var: dict[str, list[str]] = {"t2m": ["gfs_rh2m_pct"], "wind": []}
     if M7_ABLATION_PATH.is_file():
         abl = json.loads(M7_ABLATION_PATH.read_text(encoding="utf-8"))
         for v in ("t2m", "wind"):
@@ -452,15 +472,19 @@ def run_tune_val(catalog: dict[str, Any]) -> dict[str, Any]:
         ("wind", "y_wind", in_tr_w, 1.5),
     ):
         use_cyc = use_cycle_by_var[var]
-        fnames = list(M7_CORE_FEATURE_NAMES) + (list(M7_CYCLE_ABLATION_FEATURES) if use_cyc else [])
+        fnames = (
+            list(M7_CORE_FEATURE_NAMES)
+            + list(extra_vars_by_var[var])
+            + (list(M7_CYCLE_ABLATION_FEATURES) if use_cyc else [])
+        )
         m_tr = np.isfinite(tr[y_key]) & st_flag[tr["station_idx"]]
         m_va = np.isfinite(va[y_key]) & st_flag[va["station_idx"]]
 
-        X_tr = _append_cycle_features(tr["X"][m_tr], tr["cycle_utc"][m_tr]) if use_cyc else tr["X"][m_tr]
+        X_tr = _select_feature_matrix(tr, m_tr, fnames, use_cycle=use_cyc)
         y_tr = tr[y_key][m_tr]
         st_tr = tr["station_idx"][m_tr]
 
-        X_va = _append_cycle_features(va["X"][m_va], va["cycle_utc"][m_va]) if use_cyc else va["X"][m_va]
+        X_va = _select_feature_matrix(va, m_va, fnames, use_cycle=use_cyc)
         y_va = va[y_key][m_va]
         st_va = va["station_idx"][m_va]
 
@@ -735,17 +759,17 @@ def run_eval_all(catalog: dict[str, Any]) -> dict[str, Any]:
         m_va = np.isfinite(va[y_key]) & tr_flag[va["station_idx"]]
         m_te = np.isfinite(te[y_key]) & m6_flag[te["station_idx"]]
 
-        X_tr = _append_cycle_features(tr["X"][m_tr], tr["cycle_utc"][m_tr]) if use_cyc else tr["X"][m_tr]
+        X_tr = _select_feature_matrix(tr, m_tr, fnames, use_cycle=use_cyc)
         y_tr = tr[y_key][m_tr]
         st_tr = tr["station_idx"][m_tr]
         mo_tr = tr["month"][m_tr]
         bk_tr = tr["lh_bucket"][m_tr]
 
-        X_va = _append_cycle_features(va["X"][m_va], va["cycle_utc"][m_va]) if use_cyc else va["X"][m_va]
+        X_va = _select_feature_matrix(va, m_va, fnames, use_cycle=use_cyc)
         y_va = va[y_key][m_va]
         st_va = va["station_idx"][m_va]
 
-        X_te = _append_cycle_features(te["X"][m_te], te["cycle_utc"][m_te]) if use_cyc else te["X"][m_te]
+        X_te = _select_feature_matrix(te, m_te, fnames, use_cycle=use_cyc)
         obs_te = te[obs_key][m_te]
         base_te = te[base_key][m_te]
         v1_pred_te = base_te + te[v1_key][m_te]
@@ -1171,7 +1195,7 @@ def run_eval_all(catalog: dict[str, Any]) -> dict[str, Any]:
         if op is not None:
             m_op = np.isfinite(op[y_key]) & m6_flag[op["station_idx"]]
             if int(np.sum(m_op)) > 0:
-                X_op = _append_cycle_features(op["X"][m_op], op["cycle_utc"][m_op]) if use_cyc else op["X"][m_op]
+                X_op = _select_feature_matrix(op, m_op, fnames, use_cycle=use_cyc)
                 obs_op = op[obs_key][m_op]
                 base_op = op[base_key][m_op]
                 v1_op = base_op + op[v1_key][m_op]

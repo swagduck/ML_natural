@@ -76,6 +76,7 @@ MIN_TRAIN_3H_FRAC = 0.40
 
 _CORE_GFS_VARS: dict[str, tuple[str, str]] = {
     "t2m_k": ("TMP", "2 m above ground"),
+    "rh2m_pct": ("RH", "2 m above ground"),
     "u10": ("UGRD", "10 m above ground"),
     "v10": ("VGRD", "10 m above ground"),
     "mslp_pa": ("PRMSL", "mean sea level"),
@@ -226,7 +227,7 @@ def crop_path(init_date: date, cycle_utc: int, lead_hour: int, root: Path = GFS_
     return root / init_date.strftime("%Y-%m-%d") / f"{cycle_utc:02d}" / f"f{lead_hour:03d}.npz"
 
 
-def is_valid_crop(path: Path, required_keys: Sequence[str] = ("t2m_c", "u10", "v10", "mslp_hpa")) -> bool:
+def is_valid_crop(path: Path, required_keys: Sequence[str] = ("t2m_c", "u10", "v10", "mslp_hpa", "rh2m_pct")) -> bool:
     if not path.is_file() or path.stat().st_size < 512:
         return False
     try:
@@ -327,6 +328,40 @@ def _fetch_grib_entries_merged(stem: str, selected: dict[str, Any]) -> tuple[dic
     return out, total_bytes
 
 
+def _fetch_single_rh2m(init_date: date, cycle_utc: int, lead_hour: int) -> tuple[np.ndarray | None, int]:
+    """Fetches RH:2m from local opt cache if present, else via 1 byte-range S3 GET (~230 KB)."""
+    opt_p = crop_path(init_date, cycle_utc, lead_hour, root=GFS_MULTICYCLE_OPT_DIR)
+    if opt_p.is_file():
+        try:
+            with np.load(opt_p, allow_pickle=False) as od:
+                if "rh2m_pct" in od:
+                    rh = np.clip(od["rh2m_pct"].astype(np.float32), 0.0, 100.0)
+                    if rh.shape == (BOX_HEIGHT, BOX_WIDTH) and np.all(np.isfinite(rh)):
+                        return rh, 0
+        except Exception:
+            pass
+
+    dstr = init_date.strftime("%Y%m%d")
+    cyc = f"{cycle_utc:02d}"
+    stem = f"{GFS_S3_BASE_URL}/gfs.{dstr}/{cyc}/atmos/gfs.t{cyc}z.pgrb2.0p50.f{lead_hour:03d}"
+    idx_resp = _request_s3_with_backoff(f"{stem}.idx", timeout=25.0)
+    if idx_resp.status_code == 404:
+        return None, 0
+    net_b = len(idx_resp.content)
+    entries = parse_gfs_idx(idx_resp.text)
+    selected = _select_idx_entries(entries, {"rh2m_pct": ("RH", "2 m above ground")})
+    if selected is None:
+        return None, net_b
+    decoded, gb = _fetch_grib_entries_merged(stem, selected)
+    net_b += gb
+    if decoded is None:
+        return None, net_b
+    rh = np.clip(decoded["rh2m_pct"], 0.0, 100.0).astype(np.float32)
+    if not np.all(np.isfinite(rh)):
+        return None, net_b
+    return rh, net_b
+
+
 def fetch_and_store_core_crop(
     init_date: date,
     cycle_utc: int,
@@ -335,12 +370,30 @@ def fetch_and_store_core_crop(
     out_root: Path = GFS_MULTICYCLE_DIR,
     force: bool = False,
 ) -> tuple[str, int]:
-    """Returns (status, bytes_downloaded) where status in ('cached', 'reused_era5', 'downloaded', 'missing', 'error')."""
+    """Returns (status, bytes_downloaded) where status in ('cached', 'reused_era5', 'backfilled_rh2m', 'downloaded', 'missing', 'error')."""
     out_path = crop_path(init_date, cycle_utc, lead_hour, root=out_root)
     if not force and is_valid_crop(out_path):
         return "cached", 0
-    if not force and _try_reuse_from_gfs_era5(init_date, cycle_utc, lead_hour, out_path):
-        return "reused_era5", 0
+
+    # If the 4 core fields already exist on disk (or can be reused from gfs_era5), only fetch RH 2m (~230 KB)!
+    base_keys = ("t2m_c", "u10", "v10", "mslp_hpa")
+    have_base = (not force) and (
+        is_valid_crop(out_path, required_keys=base_keys)
+        or _try_reuse_from_gfs_era5(init_date, cycle_utc, lead_hour, out_path)
+    )
+    if have_base:
+        try:
+            rh, nb = _fetch_single_rh2m(init_date, cycle_utc, lead_hour)
+            if rh is None:
+                return "missing", nb
+            with np.load(out_path, allow_pickle=False) as d:
+                payload = {k: d[k].astype(np.float32) for k in base_keys}
+            payload["rh2m_pct"] = rh
+            _save_crop_atomic(out_path, payload)
+            return ("reused_era5" if nb == 0 else "backfilled_rh2m"), nb
+        except Exception as exc:
+            logger.warning("Failed RH2m backfill %s %02dZ f%03d: %s", init_date, cycle_utc, lead_hour, exc)
+            return "error", 0
 
     dstr = init_date.strftime("%Y%m%d")
     cyc = f"{cycle_utc:02d}"
@@ -360,11 +413,13 @@ def fetch_and_store_core_crop(
             return "missing", net_bytes
 
         t2m_c = decoded["t2m_k"] - np.float32(273.15)
+        rh2m_pct = np.clip(decoded["rh2m_pct"], 0.0, 100.0).astype(np.float32)
         u10 = decoded["u10"]
         v10 = decoded["v10"]
         mslp_hpa = decoded["mslp_pa"] / np.float32(100.0)
         if not (
             np.all(np.isfinite(t2m_c))
+            and np.all(np.isfinite(rh2m_pct))
             and np.all(np.isfinite(u10))
             and np.all(np.isfinite(v10))
             and np.all(np.isfinite(mslp_hpa))
@@ -375,7 +430,10 @@ def fetch_and_store_core_crop(
         if float(np.min(mslp_hpa)) < 850.0 or float(np.max(mslp_hpa)) > 1085.0:
             return "error", net_bytes
 
-        _save_crop_atomic(out_path, {"t2m_c": t2m_c, "u10": u10, "v10": v10, "mslp_hpa": mslp_hpa})
+        _save_crop_atomic(
+            out_path,
+            {"t2m_c": t2m_c, "rh2m_pct": rh2m_pct, "u10": u10, "v10": v10, "mslp_hpa": mslp_hpa},
+        )
         return "downloaded", net_bytes
     except Exception as exc:
         logger.warning("Failed core crop %s %02dZ f%03d: %s", init_date, cycle_utc, lead_hour, exc)

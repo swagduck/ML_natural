@@ -41,7 +41,7 @@ from .download_gfs_multicycle import (
 )
 from .features import (
     build_feature_cube,
-    build_regional_feather_mask,
+    compute_feather_mask,
     diurnal_validity_weight,
     lead_coverage_weight,
     neighborhood_3x3_mean_std,
@@ -113,7 +113,7 @@ class ShippedV1InferenceHelper:
         self.lsm = lsm_box
         self.lat2d = np.broadcast_to(box_lats_deg()[:, None], (BOX_HEIGHT, BOX_WIDTH)).astype(np.float32)
         self.lon2d = np.broadcast_to(box_lons_deg()[None, :], (BOX_HEIGHT, BOX_WIDTH)).astype(np.float32)
-        self.feather = build_regional_feather_mask(feather_deg=FEATHER_WIDTH_DEG)
+        self.feather = compute_feather_mask(feather_deg=FEATHER_WIDTH_DEG)
 
     def predict_deltas(
         self,
@@ -331,8 +331,10 @@ def build_split_samples(
         m = np.isfinite(obs_t_mat[r]) | np.isfinite(obs_w_mat[r])
         total_rows += int(np.sum(m))
 
-    n_feat = len(M7_CORE_FEATURE_NAMES) + (len(M7_EXTRA_GFS_VAR_FEATURES) if include_opt_vars else 0)
-    feat_names = list(M7_CORE_FEATURE_NAMES) + (list(M7_EXTRA_GFS_VAR_FEATURES) if include_opt_vars else [])
+    n_feat = len(M7_CORE_FEATURE_NAMES) + (len(M7_EXTRA_GFS_VAR_FEATURES) if include_opt_vars else 1)
+    feat_names = list(M7_CORE_FEATURE_NAMES) + (
+        list(M7_EXTRA_GFS_VAR_FEATURES) if include_opt_vars else ["gfs_rh2m_pct"]
+    )
     assert_no_station_specific_features(feat_names)
 
     logger.info("Split %s: allocating exact arrays for %d matched station-samples (%d features)...", split_name, total_rows, n_feat)
@@ -381,6 +383,7 @@ def build_split_samples(
             u10_grid = d["u10"].astype(np.float32)
             v10_grid = d["v10"].astype(np.float32)
             mslp_grid = d["mslp_hpa"].astype(np.float32)
+            rh2m_grid = d["rh2m_pct"].astype(np.float32) if "rh2m_pct" in d else None
 
         ws_grid = np.hypot(u10_grid, v10_grid).astype(np.float32)
         t2m_m, t2m_s = neighborhood_3x3_mean_std(t2m_grid)
@@ -421,6 +424,10 @@ def build_split_samples(
                 w850_g = np.hypot(od["u850"].astype(np.float32), od["v850"].astype(np.float32))
             opt_stack = np.stack([tcdc_g, rh2m_g, t850_g, w850_g], axis=0)
             X[sl, 21:25] = bilinear_sample_box(opt_stack, st_lats[s_idx], st_lons[s_idx]).T
+        else:
+            if rh2m_grid is None:
+                raise RuntimeError(f"Missing rh2m_pct in crop {init_d} {cyc:02d}Z f{lh:03d}")
+            X[sl, 21] = bilinear_sample_box(rh2m_grid, st_lats[s_idx], st_lons[s_idx])
 
         gfs_t_raw = sampled_dyn[0]
         gfs_w_raw = sampled_dyn[3]

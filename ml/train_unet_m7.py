@@ -120,8 +120,8 @@ def _load_split_grid_package(
             obs_t_all[:, si] = match_nearest_within_window(ts_s, tc, uniq_ts, window_sec=1800)
             obs_w_all[:, si] = match_nearest_within_window(ts_s, wm, uniq_ts, window_sec=1800)
 
-    # Compact float16 raw 4-var crops: n_crops x 4 x 61 x 81 (~40 KB each)
-    raw4 = np.empty((n_crops, 4, BOX_HEIGHT, BOX_WIDTH), dtype=np.float16)
+    # Compact float16 raw 5-var crops (t2m, u10, v10, mslp, rh2m): n_crops x 5 x 61 x 81 (~49 KB each)
+    raw4 = np.empty((n_crops, 5, BOX_HEIGHT, BOX_WIDTH), dtype=np.float16)
     y_t2m = np.full((n_crops, n_st), np.nan, dtype=np.float32)
     y_wind = np.full((n_crops, n_st), np.nan, dtype=np.float32)
     obs_t = np.full((n_crops, n_st), np.nan, dtype=np.float32)
@@ -138,10 +138,12 @@ def _load_split_grid_package(
             u10 = f["u10"].astype(np.float32)
             v10 = f["v10"].astype(np.float32)
             mslp = f["mslp_hpa"].astype(np.float32)
+            rh2m = f["rh2m_pct"].astype(np.float32) if "rh2m_pct" in f else np.full_like(t2m, 75.0)
         raw4[i, 0] = t2m.astype(np.float16)
         raw4[i, 1] = u10.astype(np.float16)
         raw4[i, 2] = v10.astype(np.float16)
         raw4[i, 3] = mslp.astype(np.float16)
+        raw4[i, 4] = rh2m.astype(np.float16)
         ws = np.hypot(u10, v10).astype(np.float32)
 
         gfs_t_st = bilinear_sample_box(t2m, st_lats, st_lons)
@@ -184,7 +186,7 @@ def _build_batch_cubes(
     lon2d: np.ndarray,
 ) -> np.ndarray:
     bs = len(indices)
-    out = np.empty((bs, len(M7_CORE_FEATURE_NAMES), BOX_HEIGHT, BOX_WIDTH), dtype=np.float32)
+    out = np.empty((bs, len(M7_CORE_FEATURE_NAMES) + 1, BOX_HEIGHT, BOX_WIDTH), dtype=np.float32)
     for j, idx in enumerate(indices):
         r4 = pkg["raw4"][idx].astype(np.float32)
         vt = datetime.fromtimestamp(int(pkg["valid_ts"][idx]), tz=timezone.utc)
@@ -200,6 +202,7 @@ def _build_batch_cubes(
             dist_to_coast_km=dcoast_box,
             lat2d=lat2d,
             lon2d=lon2d,
+            extra_fields={"gfs_rh2m_pct": r4[4]},
         )
         out[j] = cube
     return out
@@ -280,7 +283,7 @@ def run_sparse_unet_comparison(
         te_st_mask = sp.test_mask
 
         torch.manual_seed(300 + b)
-        net = BiasCorrectionUNet(in_channels=len(M7_CORE_FEATURE_NAMES), base_ch=base_ch, out_channels=2).to(device)
+        net = BiasCorrectionUNet(in_channels=len(M7_CORE_FEATURE_NAMES) + 1, base_ch=base_ch, out_channels=2).to(device)
         opt = torch.optim.AdamW(net.parameters(), lr=1.5e-3, weight_decay=2e-4)
         sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
         scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
