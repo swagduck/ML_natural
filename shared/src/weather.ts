@@ -2,7 +2,7 @@ export const WEATHER_VARIABLES = ['wind', 'temp', 'clouds', 'precip', 'pressure'
 
 export type WeatherVariable = (typeof WEATHER_VARIABLES)[number];
 
-export const WEATHER_MODELS = ['gfs', 'ifs', 'aifs', 'gfs_ml'] as const;
+export const WEATHER_MODELS = ['gfs', 'ifs', 'aifs', 'gfs_ml', 'gfs_ml2'] as const;
 
 export type WeatherModelId = (typeof WEATHER_MODELS)[number];
 
@@ -55,6 +55,15 @@ export const WEATHER_MODEL_CATALOG: Record<WeatherModelId, WeatherModelDescripto
     provider: 'NOAA GFS + SE Asia ML',
     defaultStepHours: 3,
     color: '#34d399',
+  },
+  gfs_ml2: {
+    id: 'gfs_ml2',
+    label: 'GFS-ML v2 (Station)',
+    shortLabel: 'GFS-ML v2',
+    kind: 'hybrid',
+    provider: 'NOAA GFS + Station-Trained ML (T2m)',
+    defaultStepHours: 3,
+    color: '#fb7185',
   },
 };
 
@@ -744,4 +753,175 @@ export interface StationEvaluationResponse {
   };
   operationalArchiveCheck: StationOperationalCheck;
   stationTrainedExperiment?: StationTrainedExperimentReport;
+}
+
+export interface StationM7DualCi {
+  point: number | null;
+  ci95Low: number | null;
+  ci95High: number | null;
+  nDays?: number;
+  nSpatialBlocks?: number;
+  nPairs?: number;
+  excludesZeroBelow: boolean;
+  excludesZeroAbove: boolean;
+  widerSource: string | null;
+}
+
+export interface StationM7Common00ZRef {
+  refMetrics: StationBasicMetrics;
+  rawGfsOnCommon: StationBasicMetrics;
+  gfsMlV1OnCommon: StationBasicMetrics;
+  m7OnCommon: StationBasicMetrics;
+  m7MinusRefCi: StationM7DualCi;
+}
+
+export interface StationM7DomainEval {
+  scenario: 'S1' | 'S2';
+  nStations: number;
+  nDays: number;
+  nPairs: number;
+  models: Record<string, StationBasicMetrics>;
+  pairedBootstrapCIs: Record<string, StationM7DualCi>;
+  commonSample00Z: Partial<Record<'ifs' | 'aifs' | 'era5_ref', StationM7Common00ZRef>>;
+}
+
+export interface StationM7LstBin {
+  label: string;
+  hourMid: number;
+  box: Record<'raw_gfs' | 'gfs_ml_v1' | 'idw_spatial' | 'm7_lgbm', StationBasicMetrics>;
+  vietnam: Record<'raw_gfs' | 'gfs_ml_v1' | 'idw_spatial' | 'm7_lgbm', StationBasicMetrics>;
+}
+
+export interface StationM7DistanceBin {
+  label: string;
+  minKm: number;
+  maxKm: number | null;
+  nStations: number;
+  nPairs: number;
+  raw_gfs: StationBasicMetrics;
+  gfs_ml_v1: StationBasicMetrics;
+  idw_spatial: StationBasicMetrics;
+  m7_lgbm: StationBasicMetrics;
+  m7MinusRawRmse: number | null;
+}
+
+export interface StationM7PerStationRow {
+  id: string;
+  name: string;
+  country: string;
+  isVietnam: boolean;
+  region: string;
+  lat: number;
+  lon: number;
+  blockId: number;
+  distNearestTrainKm: number;
+  nPairs: number;
+  rawRmse: number | null;
+  v1Rmse: number | null;
+  idwRmse: number | null;
+  m7Rmse: number | null;
+  deltaVsRaw: number | null;
+  deltaVsV1: number | null;
+}
+
+export interface StationM7Op30dCheck {
+  available: boolean;
+  window?: string;
+  box?: {
+    nStations: number;
+    nDays: number;
+    nPairs: number;
+    raw_gfs: StationBasicMetrics;
+    gfs_ml_v1: StationBasicMetrics;
+    m7_lgbm: StationBasicMetrics;
+    m7MinusRawCi: StationM7DualCi;
+    m7MinusV1Ci: StationM7DualCi;
+  };
+  vietnam?: {
+    nStations: number;
+    nDays: number;
+    nPairs: number;
+    raw_gfs: StationBasicMetrics;
+    gfs_ml_v1: StationBasicMetrics;
+    m7_lgbm: StationBasicMetrics;
+    m7MinusRawCi: StationM7DualCi;
+    m7MinusV1Ci: StationM7DualCi;
+  };
+  threeHourlyFramesOnly?: {
+    nPairs: number;
+    raw_gfs: StationBasicMetrics;
+    gfs_ml_v1: StationBasicMetrics;
+    m7_lgbm: StationBasicMetrics;
+    m7MinusRawCi: StationM7DualCi;
+  };
+  degradationsDetected?: string[];
+}
+
+export interface StationM7VariableReport {
+  featureNames: string[];
+  useCycleFeature: boolean;
+  s1: { box: StationM7DomainEval; vietnam: StationM7DomainEval };
+  s2: { box: StationM7DomainEval; vietnam: StationM7DomainEval };
+  gate: {
+    passed: boolean;
+    decision: 'INTEGRATE' | 'DO_NOT_INTEGRATE';
+    checks: Record<string, boolean>;
+    vetoFailures: string[];
+  };
+  supportRadiusKm: { innerKm: number; outerKm: number };
+  diagnostics: {
+    byLocalSolarHour3h: StationM7LstBin[];
+    byDistanceToNearestTrainKm: StationM7DistanceBin[];
+    featureImportance: Array<{ feature: string; gainPct: number }>;
+    perStationS2: StationM7PerStationRow[];
+  };
+  operational30dCheck: StationM7Op30dCheck;
+}
+
+export interface StationM7UnetComparison {
+  device: string;
+  mixedPrecisionAmp: boolean;
+  peakVramMB: number;
+  totalSec: number;
+  variables: Record<
+    't2m' | 'wind',
+    {
+      s2BoxRawRmse: number;
+      s2BoxUnetRmse: number;
+      s2BoxLgbmRmse: number | null;
+      s2VietnamRawRmse: number;
+      s2VietnamUnetRmse: number;
+      s2VietnamLgbmRmse: number | null;
+      betterThanLgbmBoxAndVn: boolean;
+    }
+  >;
+}
+
+export interface StationM7EvaluationResponse {
+  generatedAt: string;
+  milestone: string;
+  modelId: string;
+  modelLabel: string;
+  source: string;
+  attribution: string;
+  splits: {
+    train: string;
+    val: string;
+    test: string;
+    leakageGapDays: number;
+    spatialBlocks: number;
+    spatialBufferKm: number;
+    bootstrapReplicates: number;
+  };
+  stationCounts: Record<string, unknown>;
+  gateSummary: {
+    passedVariables: string[];
+    integrateGfsMl2: boolean;
+    t2mDecision: 'INTEGRATE' | 'DO_NOT_INTEGRATE';
+    windDecision: 'INTEGRATE' | 'DO_NOT_INTEGRATE';
+  };
+  supportRadiusByVariable: Record<string, { innerKm: number; outerKm: number }>;
+  variables: Partial<Record<'t2m' | 'wind', StationM7VariableReport>>;
+  sparseUnetComparison?: StationM7UnetComparison | null;
+  caveats: Record<string, string>;
 }

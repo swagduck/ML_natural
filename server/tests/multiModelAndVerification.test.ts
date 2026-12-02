@@ -136,30 +136,32 @@ describe('Multi-model weather & verification API endpoints', () => {
     expect(compoundIdx?.unique).toBe(true);
     expect(compoundIdx?.key).toEqual({ model: 1, runTime: -1 });
 
-    // Insert all 4 models with the EXACT same runTime -> must succeed without E11000
+    // Insert all 5 models with the EXACT same runTime -> must succeed without E11000
     const sameIso = '2026-11-30T00:00:00Z';
     await dbContext.weatherRunsCollection.insertMany([
       makeModelRun('gfs', sameIso, 3),
       makeModelRun('ifs', sameIso, 6),
       makeModelRun('aifs', sameIso, 6),
       makeModelRun('gfs_ml', sameIso, 3),
+      makeModelRun('gfs_ml2', sameIso, 3),
     ]);
 
-    expect(await dbContext.weatherRunsCollection.countDocuments()).toBe(4);
+    expect(await dbContext.weatherRunsCollection.countDocuments()).toBe(5);
 
-    // GET /api/weather/models returns all 4 models with metadata and valid times
+    // GET /api/weather/models returns all 5 models with metadata and valid times
     const modelsRes = await app.inject({ method: 'GET', url: '/api/weather/models' });
     expect(modelsRes.statusCode).toBe(200);
     const modelsBody = modelsRes.json<WeatherModelsResponse>();
-    expect(modelsBody.models.map((m) => m.id)).toEqual(['gfs', 'ifs', 'aifs', 'gfs_ml']);
+    expect(modelsBody.models.map((m) => m.id)).toEqual(['gfs', 'ifs', 'aifs', 'gfs_ml', 'gfs_ml2']);
     expect(modelsBody.models.every((m) => m.available)).toBe(true);
     expect(modelsBody.models.find((m) => m.id === 'aifs')?.kind).toBe('ml');
     expect(modelsBody.models.find((m) => m.id === 'ifs')?.kind).toBe('physics');
     expect(modelsBody.models.find((m) => m.id === 'gfs_ml')?.kind).toBe('hybrid');
+    expect(modelsBody.models.find((m) => m.id === 'gfs_ml2')?.kind).toBe('hybrid');
     expect(modelsBody.models.find((m) => m.id === 'gfs')?.stepHours).toBe(3);
     expect(modelsBody.models.find((m) => m.id === 'aifs')?.stepHours).toBe(6);
 
-    // GET /api/weather/manifest defaults to gfs and supports ?model=ifs, ?model=aifs, ?model=gfs_ml
+    // GET /api/weather/manifest defaults to gfs and supports ?model=ifs, ?model=aifs, ?model=gfs_ml, ?model=gfs_ml2
     const defRes = await app.inject({ method: 'GET', url: '/api/weather/manifest' });
     expect(defRes.statusCode).toBe(200);
     expect(defRes.json<SerializedWeatherRunManifest>().model).toBe('gfs');
@@ -178,6 +180,11 @@ describe('Multi-model weather & verification API endpoints', () => {
     expect(gfsMlRes.statusCode).toBe(200);
     expect(gfsMlRes.json<SerializedWeatherRunManifest>().model).toBe('gfs_ml');
     expect(gfsMlRes.json<SerializedWeatherRunManifest>().modelKind).toBe('hybrid');
+
+    const gfsMl2Res = await app.inject({ method: 'GET', url: '/api/weather/manifest?model=gfs_ml2' });
+    expect(gfsMl2Res.statusCode).toBe(200);
+    expect(gfsMl2Res.json<SerializedWeatherRunManifest>().model).toBe('gfs_ml2');
+    expect(gfsMl2Res.json<SerializedWeatherRunManifest>().modelKind).toBe('hybrid');
 
     // Invalid model returns 400
     const badRes = await app.inject({ method: 'GET', url: '/api/weather/manifest?model=unknown' });
@@ -264,7 +271,7 @@ describe('Multi-model weather & verification API endpoints', () => {
     expect(body.maxSampleRuns).toBe(4);
     expect(body.smallSampleWarning).toBe(true);
     expect(body.ownAnalysisBiasNote).toContain('own center');
-    expect(body.series).toHaveLength(4);
+    expect(body.series).toHaveLength(5);
     expect(body.series.find((s) => s.model === 'aifs')?.points[0].rmse).toBe(1.09);
 
     // Filter single model
@@ -397,5 +404,25 @@ describe('Multi-model weather & verification API endpoints', () => {
       const serialized = JSON.stringify(payload);
       expect(serialized).not.toContain('timestamps');
     }
+  });
+
+  it('validates GET /api/verification/stations-m7 query params and serves M7 S1/S2 report', async () => {
+    expect(
+      (await app.inject({ method: 'GET', url: '/api/verification/stations-m7?variable=precip' })).statusCode,
+    ).toBe(400);
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/verification/stations-m7?variable=t2m',
+    });
+    expect(res.statusCode).toBe(200);
+    const payload = res.json<Record<string, unknown>>();
+    expect(payload).toHaveProperty('gateSummary');
+    const gate = payload.gateSummary as Record<string, unknown>;
+    expect(gate.t2mDecision).toBe('INTEGRATE');
+    expect(gate.windDecision).toBe('DO_NOT_INTEGRATE');
+    const vars = payload.variables as Record<string, unknown>;
+    expect(vars).toHaveProperty('t2m');
+    expect(vars).not.toHaveProperty('wind');
   });
 });
