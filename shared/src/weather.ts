@@ -767,11 +767,18 @@ export interface StationM7DualCi {
   widerSource: string | null;
 }
 
+export interface StationM7Metrics {
+  rmse: number | null;
+  mae: number | null;
+  bias: number | null;
+  n: number;
+}
+
 export interface StationM7Common00ZRef {
-  refMetrics: StationBasicMetrics;
-  rawGfsOnCommon: StationBasicMetrics;
-  gfsMlV1OnCommon: StationBasicMetrics;
-  m7OnCommon: StationBasicMetrics;
+  refMetrics: StationM7Metrics;
+  rawGfsOnCommon: StationM7Metrics;
+  gfsMlV1OnCommon: StationM7Metrics;
+  m7OnCommon: StationM7Metrics;
   m7MinusRefCi: StationM7DualCi;
 }
 
@@ -780,7 +787,7 @@ export interface StationM7DomainEval {
   nStations: number;
   nDays: number;
   nPairs: number;
-  models: Record<string, StationBasicMetrics>;
+  models: Record<string, StationM7Metrics>;
   pairedBootstrapCIs: Record<string, StationM7DualCi>;
   commonSample00Z: Partial<Record<'ifs' | 'aifs' | 'era5_ref', StationM7Common00ZRef>>;
 }
@@ -788,8 +795,8 @@ export interface StationM7DomainEval {
 export interface StationM7LstBin {
   label: string;
   hourMid: number;
-  box: Record<'raw_gfs' | 'gfs_ml_v1' | 'idw_spatial' | 'm7_lgbm', StationBasicMetrics>;
-  vietnam: Record<'raw_gfs' | 'gfs_ml_v1' | 'idw_spatial' | 'm7_lgbm', StationBasicMetrics>;
+  box: Record<'raw_gfs' | 'gfs_ml_v1' | 'idw_spatial' | 'm7_lgbm', StationM7Metrics>;
+  vietnam: Record<'raw_gfs' | 'gfs_ml_v1' | 'idw_spatial' | 'm7_lgbm', StationM7Metrics>;
 }
 
 export interface StationM7DistanceBin {
@@ -798,10 +805,10 @@ export interface StationM7DistanceBin {
   maxKm: number | null;
   nStations: number;
   nPairs: number;
-  raw_gfs: StationBasicMetrics;
-  gfs_ml_v1: StationBasicMetrics;
-  idw_spatial: StationBasicMetrics;
-  m7_lgbm: StationBasicMetrics;
+  raw_gfs: StationM7Metrics;
+  gfs_ml_v1: StationM7Metrics;
+  idw_spatial: StationM7Metrics;
+  m7_lgbm: StationM7Metrics;
   m7MinusRawRmse: number | null;
 }
 
@@ -831,9 +838,9 @@ export interface StationM7Op30dCheck {
     nStations: number;
     nDays: number;
     nPairs: number;
-    raw_gfs: StationBasicMetrics;
-    gfs_ml_v1: StationBasicMetrics;
-    m7_lgbm: StationBasicMetrics;
+    raw_gfs: StationM7Metrics;
+    gfs_ml_v1: StationM7Metrics;
+    m7_lgbm: StationM7Metrics;
     m7MinusRawCi: StationM7DualCi;
     m7MinusV1Ci: StationM7DualCi;
   };
@@ -841,17 +848,17 @@ export interface StationM7Op30dCheck {
     nStations: number;
     nDays: number;
     nPairs: number;
-    raw_gfs: StationBasicMetrics;
-    gfs_ml_v1: StationBasicMetrics;
-    m7_lgbm: StationBasicMetrics;
+    raw_gfs: StationM7Metrics;
+    gfs_ml_v1: StationM7Metrics;
+    m7_lgbm: StationM7Metrics;
     m7MinusRawCi: StationM7DualCi;
     m7MinusV1Ci: StationM7DualCi;
   };
   threeHourlyFramesOnly?: {
     nPairs: number;
-    raw_gfs: StationBasicMetrics;
-    gfs_ml_v1: StationBasicMetrics;
-    m7_lgbm: StationBasicMetrics;
+    raw_gfs: StationM7Metrics;
+    gfs_ml_v1: StationM7Metrics;
+    m7_lgbm: StationM7Metrics;
     m7MinusRawCi: StationM7DualCi;
   };
   degradationsDetected?: string[];

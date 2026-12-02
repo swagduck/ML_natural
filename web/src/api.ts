@@ -7,6 +7,7 @@ import type {
   StationEvalDomain,
   StationEvalVariable,
   StationEvaluationResponse,
+  StationM7EvaluationResponse,
   TrainingReportResponse,
   VerificationRegion,
   VerificationSummaryResponse,
@@ -280,4 +281,24 @@ export async function fetchStationEvaluation(
   }
 
   return (await response.json()) as StationEvaluationResponse;
+}
+
+export async function fetchStationM7Evaluation(
+  signal?: AbortSignal,
+): Promise<StationM7EvaluationResponse | null> {
+  const url = `${getApiBaseUrl()}/api/verification/stations-m7`;
+  const response = await fetch(url, {
+    headers: { Accept: 'application/json' },
+    signal,
+  });
+
+  if (response.status === 404) {
+    return null;
+  }
+
+  if (!response.ok) {
+    throw new Error(`Failed to fetch M7 station-trained report (HTTP ${response.status})`);
+  }
+
+  return (await response.json()) as StationM7EvaluationResponse;
 }

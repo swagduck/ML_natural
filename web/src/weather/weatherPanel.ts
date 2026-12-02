@@ -8,6 +8,7 @@ import {
 } from '@disaster-globe/shared';
 import { escapeHtml } from '../globeConfig';
 import { APP_I18N, type AppLocale } from '../i18n';
+import { M7_I18N } from '../lab/m7StationSection';
 import { TRAINING_I18N, type NearLocale } from '../near/i18n';
 import {
   CHANGE_DEFAULT_MAX_ABS,
@@ -378,9 +379,11 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
       const isAvail = meta ? meta.available : id === 'gfs';
       const kindLabel = s.modelKindChip[desc.kind];
       const kindTitle =
-        desc.kind === 'hybrid'
-          ? TRAINING_I18N[locale].gfsMlModelTag
-          : s.modelKindLong[desc.kind];
+        id === 'gfs_ml2'
+          ? M7_I18N[locale].gfsMl2ModelTag
+          : desc.kind === 'hybrid'
+            ? TRAINING_I18N[locale].gfsMlModelTag
+            : s.modelKindLong[desc.kind];
       return `
         <button
           type="button"
@@ -404,9 +407,18 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
       config.activeModel === 'gfs_ml' ||
       (config.diff.enabled &&
         (config.diff.modelA === 'gfs_ml' || config.diff.modelB === 'gfs_ml'));
-    const gfsMlNoteHtml = showGfsMlScopeNote
-      ? `<div class="gfs-ml-scope-note" role="note"><strong>${escapeHtml(TRAINING_I18N[locale].gfsMlModelTag)}:</strong> ${escapeHtml(TRAINING_I18N[locale].gfsMlLegendNote)}</div>`
-      : '';
+    const showGfsMl2ScopeNote =
+      config.activeModel === 'gfs_ml2' ||
+      (config.diff.enabled &&
+        (config.diff.modelA === 'gfs_ml2' || config.diff.modelB === 'gfs_ml2'));
+    const gfsMlNoteHtml = [
+      showGfsMlScopeNote
+        ? `<div class="gfs-ml-scope-note" role="note"><strong>${escapeHtml(TRAINING_I18N[locale].gfsMlModelTag)}:</strong> ${escapeHtml(TRAINING_I18N[locale].gfsMlLegendNote)}</div>`
+        : '',
+      showGfsMl2ScopeNote
+        ? `<div class="gfs-ml-scope-note gfs-ml2-scope-note" role="note"><strong>${escapeHtml(M7_I18N[locale].gfsMl2ModelTag)}:</strong> ${escapeHtml(M7_I18N[locale].gfsMl2ScopeNote)}</div>`
+        : '',
+    ].join('');
 
     // 2. Difference Mode (A - B) controls
     const diffSpec = DIFF_MAX_ABS_BY_VAR[config.diff.variable];
@@ -564,7 +576,7 @@ export function createWeatherPanel(callbacks: WeatherPanelCallbacks): WeatherPan
           config.disastersVisible
             ? `
           <div class="track-legend-row" aria-label="Cyclone track model color legend">
-            ${WEATHER_MODELS.filter((id) => id !== 'gfs_ml').map(
+            ${WEATHER_MODELS.filter((id) => id !== 'gfs_ml' && id !== 'gfs_ml2').map(
               (id) => `
               <span class="track-legend-chip">
                 <span class="track-dash-swatch" style="border-color: ${WEATHER_MODEL_CATALOG[id].color}"></span>
