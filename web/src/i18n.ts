@@ -259,6 +259,13 @@ export interface AppStrings {
   stInlandTag: string;
   stElevMeta: (elevM: number, gridM: number) => string;
   stScatterEmpty: (modelName: string) => string;
+  stPairedHeading: string;
+  stPairedNote: string;
+  stPairedColDomain: string;
+  stPairedColVsIfs: string;
+  stPairedColVsAifs: string;
+  stPairedDomainVn: (nSt: number, isWind: boolean) => string;
+  stPairedDomainBox: (nSt: number) => string;
   stOpRunsLine: (runs: number, cycles: string, start: string, end: string) => string;
   stOpPolicyNote: string;
   stOpBucketCol: (dom: string) => string;
@@ -269,12 +276,18 @@ export interface AppStrings {
   stExpNote: string;
   stExpSplitCol: string;
   stExpSplits: Record<string, string>;
+  stNoteStationBiasLabel: string;
+  stNoteStationBiasBody: string;
+  stNoteIfsAifsLabel: string;
+  stNoteIfsAifsBody: string;
   stNoteLocalTimeLabel: string;
   stNoteLocalTimeBody: string;
   stNoteRepLabel: string;
   stNoteRepBody: string;
   stNoteVnSampleLabel: string;
   stNoteVnSampleBody: (tVn: number, wVn: number) => string;
+  stNoteWindHazardLabel: string;
+  stNoteWindHazardBody: string;
   stNoteEra5Label: string;
   stNoteSourceLabel: string;
   stNoteSourceBody: string;
@@ -584,9 +597,18 @@ export const APP_I18N: Record<AppLocale, AppStrings> = {
     stInlandTag: 'Inland',
     stElevMeta: (elev, grid) => `Elev ${elev} m (grid ${grid} m)`,
     stScatterEmpty: (m) => `No paired scatter points available for ${m} at this station.`,
+    stPairedHeading: 'Paired Block-Bootstrap CIs: GFS-ML vs ECMWF IFS & AIFS (95% CI)',
+    stPairedNote:
+      'RMSE(GFS-ML) − RMSE(Reference), 2,000 day-level resamples at 00Z/12Z valid times. These CIs report paired station RMSE differences only and do not rank GFS-ML ahead of IFS or AIFS.',
+    stPairedColDomain: 'Domain',
+    stPairedColVsIfs: 'GFS-ML − IFS (95% CI)',
+    stPairedColVsAifs: 'GFS-ML − AIFS (95% CI)',
+    stPairedDomainVn: (nSt, isWind) =>
+      isWind ? `Vietnam (${nSt} airports)` : `Vietnam (${nSt} stations)`,
+    stPairedDomainBox: (nSt) => `SE Asia Box (${nSt} stations)`,
     stOpRunsLine: (runs, cyc, s, e) => `${runs} archived runs (${cyc}; valid ${s} → ${e})`,
     stOpPolicyNote:
-      'Smooth cos²(π·hour/12) diurnal weight: full correction at validated 00Z/12Z valid hours (07:00/19:00 ICT), 0.5 at 03Z/09Z/15Z/21Z, unmodified GFS at unvalidated 06Z/18Z (13:00/01:00 ICT).',
+      'Around 06Z/18Z (13:00/01:00 ICT), the GFS-ML correction is switched off by design (smooth cos²(π·hour/12) diurnal weight = 0, returning unmodified raw GFS); full correction applies only at validated 00Z/12Z hours (07:00/19:00 ICT).',
     stOpBucketCol: (dom) => `Bucket (${dom})`,
     stOpBeforeCol: 'GFS-ML Before',
     stOpAfterCol: 'GFS-ML After',
@@ -594,8 +616,8 @@ export const APP_I18N: Record<AppLocale, AppStrings> = {
     stOpBuckets: {
       trained_exact_00z: 'Trained 00Z leads (00Z/12Z valid)',
       unseen_cycle_or_lead_00z12z: 'Unseen 12Z cycle / 36h lead (00Z/12Z valid)',
-      unseen_valid_06z: 'Unseen 06Z valid (13:00 ICT afternoon)',
-      unseen_valid_18z: 'Unseen 18Z valid (01:00 ICT overnight)',
+      unseen_valid_06z: 'Unseen 06Z valid (13:00 ICT · switched off by design)',
+      unseen_valid_18z: 'Unseen 18Z valid (01:00 ICT · switched off by design)',
     },
     stExpNote:
       'Experimental station-trained LightGBM trained on 80% of stations (2022–2024) with 20% spatial holdout to test unseen-station generalization. Not integrated into the live pipeline.',
@@ -605,16 +627,25 @@ export const APP_I18N: Record<AppLocale, AppStrings> = {
       unseen_holdout_box: 'Unseen holdout stations (Box, 20%)',
       unseen_holdout_vietnam: 'Unseen holdout stations (Vietnam)',
     },
-    stNoteLocalTimeLabel: 'Local time coverage:',
+    stNoteStationBiasLabel: 'Per-station bias baseline beat GFS-ML:',
+    stNoteStationBiasBody:
+      'A simple per-station bias subtraction (Station-Cal GFS, 2022–24 mean error) beat GFS-ML at stations on both T2m and wind because GFS-ML is trained against 0.5° ERA5 targets and inherits systematic ERA5-vs-station target offsets.',
+    stNoteIfsAifsLabel: 'IFS & AIFS comparisons:',
+    stNoteIfsAifsBody:
+      'GFS-ML is described as "closer to station observations than raw GFS" only where the pre-registered decision rule passed. GFS-ML is not claimed to outperform ECMWF IFS or AIFS: across the full SE Asia box its paired CIs vs IFS include zero on both T2m and wind, it trails IFS on Vietnam\'s 7 wind airports, and it trails AIFS on both variables.',
+    stNoteLocalTimeLabel: 'Local time & 06Z/18Z switch-off:',
     stNoteLocalTimeBody:
-      'Test valid times are 00Z and 12Z (07:00 and 19:00 ICT in Vietnam), so daily maximum and minimum temperatures are not covered.',
+      'Test valid times are 00Z and 12Z (07:00 and 19:00 ICT in Vietnam), so daily maximum and minimum temperatures are not covered. Around 06Z/18Z (13:00/01:00 ICT), the GFS-ML correction is switched off by design (returning unmodified raw GFS).',
     stNoteRepLabel: 'Representativeness & elevation:',
     stNoteRepBody:
       'Point station observations are compared against bilinearly interpolated 0.5° grids with a 6.5 K/km elevation lapse-rate adjustment from ERA5 model terrain to station elevation.',
-    stNoteVnSampleLabel: 'Vietnam sample coverage:',
+    stNoteVnSampleLabel: 'Vietnam wind rests on 7 airports:',
     stNoteVnSampleBody: (tVn, wVn) =>
-      `Vietnam has ${tVn} usable stations for 2m temperature (≥15), but only ${wVn} usable airport stations for 10m wind (<15, because Vietnam SYNOP wind stopped populating in GHCNh after March 2026); the whole SE Asia box is the main sample for wind.`,
-    stNoteEra5Label: 'ERA5 role:',
+      `Vietnam has ${tVn} usable stations for 2m temperature (≥15), while Vietnam 10m wind rests on only ${wVn} ICAO airport stations (<15, because Vietnam WMO SYNOP wind stopped populating in GHCNh after March 2026); the whole SE Asia box is the main sample for wind.`,
+    stNoteWindHazardLabel: 'Do not use GFS-ML wind for storm hazard communication:',
+    stNoteWindHazardBody:
+      'Station-like wind (sheltered surface anemometers) is systematically lower than open-exposure wind, and GFS-ML targets smoothed 0.5° ERA5 wind; accordingly, GFS-ML wind must not be used for storm hazard communication.',
+    stNoteEra5Label: 'ERA5 is not independent of observations:',
     stNoteSourceLabel: 'Source:',
     stNoteSourceBody:
       'NOAA NCEI Global Historical Climatology Network hourly (GHCNh) via AWS Open Data (WMO Resolution 40 applies to select international records; only aggregated metrics are served).',
@@ -930,9 +961,18 @@ export const APP_I18N: Record<AppLocale, AppStrings> = {
     stInlandTag: 'Nội địa',
     stElevMeta: (elev, grid) => `Độ cao ${elev} m (lưới ${grid} m)`,
     stScatterEmpty: (m) => `Chưa có điểm phân tán cho mô hình ${m} tại trạm này.`,
+    stPairedHeading: 'Khoảng tin cậy Block-Bootstrap ghép cặp: GFS-ML vs ECMWF IFS & AIFS (CI 95%)',
+    stPairedNote:
+      'RMSE(GFS-ML) − RMSE(Mốc tham chiếu), 2.000 lần lấy mẫu theo ngày tại khung 00Z/12Z. Bảng này chỉ trình bày chênh lệch RMSE tại trạm và không xếp hạng GFS-ML vượt IFS hay AIFS.',
+    stPairedColDomain: 'Phạm vi',
+    stPairedColVsIfs: 'GFS-ML − IFS (CI 95%)',
+    stPairedColVsAifs: 'GFS-ML − AIFS (CI 95%)',
+    stPairedDomainVn: (nSt, isWind) =>
+      isWind ? `Việt Nam (${nSt} sân bay)` : `Việt Nam (${nSt} trạm)`,
+    stPairedDomainBox: (nSt) => `Toàn vùng ĐNA (${nSt} trạm)`,
     stOpRunsLine: (runs, cyc, s, e) => `${runs} phiên lưu trữ (${cyc}; hiệu lực ${s} → ${e})`,
     stOpPolicyNote:
-      'Trọng số ngày đêm cos²(π·giờ/12): hiệu chỉnh đầy đủ tại khung 00Z/12Z đã kiểm chứng (07:00/19:00 giờ VN), 0,5 tại 03Z/09Z/15Z/21Z, giữ nguyên GFS tại 06Z/18Z chưa kiểm chứng (13:00/01:00).',
+      'Quanh 06Z/18Z (13:00/01:00 giờ VN), hiệu chỉnh GFS-ML được cố ý tắt theo thiết kế (trọng số cos²(π·giờ/12) = 0, trả về GFS thô nguyên bản); hiệu chỉnh đầy đủ chỉ áp dụng tại khung 00Z/12Z đã kiểm chứng (07:00/19:00).',
     stOpBucketCol: (dom) => `Nhóm (${dom})`,
     stOpBeforeCol: 'GFS-ML Trước sửa',
     stOpAfterCol: 'GFS-ML Sau sửa',
@@ -940,8 +980,8 @@ export const APP_I18N: Record<AppLocale, AppStrings> = {
     stOpBuckets: {
       trained_exact_00z: 'Hạn 00Z đã học (hiệu lực 00Z/12Z)',
       unseen_cycle_or_lead_00z12z: 'Chu kỳ 12Z / hạn 36h mới (hiệu lực 00Z/12Z)',
-      unseen_valid_06z: 'Giờ 06Z chưa học (13:00 chiều VN)',
-      unseen_valid_18z: 'Giờ 18Z chưa học (01:00 đêm VN)',
+      unseen_valid_06z: 'Giờ 06Z chưa học (13:00 · cố ý tắt theo thiết kế)',
+      unseen_valid_18z: 'Giờ 18Z chưa học (01:00 · cố ý tắt theo thiết kế)',
     },
     stExpNote:
       'Thử nghiệm LightGBM huấn luyện trực tiếp trên 80% trạm đo (2022–2024) và giữ lại 20% trạm hoàn toàn chưa thấy để đo khả năng tổng quát hóa không gian. Không tích hợp vào hệ thống chạy thực.',
@@ -951,16 +991,25 @@ export const APP_I18N: Record<AppLocale, AppStrings> = {
       unseen_holdout_box: 'Trạm giữ lại chưa thấy (Toàn vùng, 20%)',
       unseen_holdout_vietnam: 'Trạm giữ lại chưa thấy (Việt Nam)',
     },
-    stNoteLocalTimeLabel: 'Khung giờ địa phương:',
+    stNoteStationBiasLabel: 'Trừ độ lệch đơn giản theo trạm vượt GFS-ML:',
+    stNoteStationBiasBody:
+      'Phép trừ độ lệch trung bình theo từng trạm (GFS hiệu chỉnh trạm, 2022–24) đạt RMSE thấp hơn GFS-ML ở cả nhiệt độ 2m và gió 10m vì GFS-ML học theo lưới ERA5 0,5° nên thừa hưởng độ lệch hệ thống giữa ERA5 và từng trạm đo.',
+    stNoteIfsAifsLabel: 'So sánh với IFS & AIFS:',
+    stNoteIfsAifsBody:
+      'Chỉ mô tả GFS-ML là "sát quan trắc trạm đo hơn GFS thô" tại các tiêu chí đã vượt quy tắc định trước. Không khẳng định GFS-ML vượt ECMWF IFS hay AIFS: trên toàn vùng ĐNA khoảng tin cậy so với IFS chứa 0 ở cả nhiệt độ và gió, trên 7 sân bay gió Việt Nam GFS-ML kém hơn IFS, và kém hơn AIFS ở cả hai biến.',
+    stNoteLocalTimeLabel: 'Khung giờ địa phương & tắt quanh 06Z/18Z:',
     stNoteLocalTimeBody:
-      'Các khung giờ kiểm tra rơi vào 00Z và 12Z (07:00 và 19:00 giờ Việt Nam), nên không bao phủ nhiệt độ cực đại buổi chiều và cực tiểu ban đêm.',
+      'Các khung giờ kiểm tra rơi vào 00Z và 12Z (07:00 và 19:00 giờ Việt Nam), nên không bao phủ nhiệt độ cực đại buổi chiều và cực tiểu ban đêm. Quanh 06Z/18Z (13:00/01:00), hiệu chỉnh GFS-ML được cố ý tắt theo thiết kế (giữ nguyên GFS thô).',
     stNoteRepLabel: 'Tính đại diện & độ cao:',
     stNoteRepBody:
       'Quan trắc điểm trạm đo được đối chiếu với lưới 0,5° nội suy song tuyến tính, kèm hiệu chỉnh độ cao chuẩn 6,5 K/km từ địa hình lưới ERA5 sang độ cao thực của trạm.',
-    stNoteVnSampleLabel: 'Phạm vi mẫu Việt Nam:',
+    stNoteVnSampleLabel: 'Gió Việt Nam chỉ dựa trên 7 sân bay:',
     stNoteVnSampleBody: (tVn, wVn) =>
-      `Việt Nam có ${tVn} trạm đủ chuẩn cho nhiệt độ 2m (≥15), nhưng chỉ có ${wVn} trạm sân bay cho gió 10m (<15 vì trạm SYNOP Việt Nam ngừng cập nhật gió trên GHCNh sau tháng 3/2026); toàn vùng Đông Nam Á là mẫu chính cho biến gió.`,
-    stNoteEra5Label: 'Vai trò của ERA5:',
+      `Việt Nam có ${tVn} trạm đủ chuẩn cho nhiệt độ 2m (≥15), còn gió 10m tại Việt Nam chỉ dựa trên ${wVn} trạm sân bay ICAO (<15 vì trạm SYNOP Việt Nam ngừng cập nhật gió trên GHCNh sau tháng 3/2026); toàn vùng Đông Nam Á là mẫu chính cho biến gió.`,
+    stNoteWindHazardLabel: 'Không dùng gió GFS-ML cho truyền thông cảnh báo bão:',
+    stNoteWindHazardBody:
+      'Gió đo kiểu trạm mặt đất (có vật cản địa hình) thấp hơn một cách có hệ thống so với gió nơi trống trải/ngoài khơi, và GFS-ML học theo gió ERA5 0,5° đã làm mượt; do đó tuyệt đối không dùng gió GFS-ML cho truyền thông cảnh báo bão.',
+    stNoteEra5Label: 'ERA5 không độc lập với quan trắc bề mặt:',
     stNoteSourceLabel: 'Nguồn:',
     stNoteSourceBody:
       'NOAA NCEI GHCNh (Global Historical Climatology Network hourly) qua AWS Open Data (Nghị quyết WMO 40 áp dụng cho một số trạm quốc tế; chỉ hiển thị chỉ số tổng hợp, không phát tán dữ liệu thô).',

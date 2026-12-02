@@ -711,6 +711,45 @@ export function renderStationCheckSection(
       })()
     : '';
 
+  // Paired block-bootstrap comparison block: GFS-ML vs ECMWF IFS and ECMWF AIFS (Vietnam & Box)
+  const vnBoot = suite.bootstrapByDomain.vietnam;
+  const boxBoot = suite.bootstrapByDomain.box;
+  const hasPairedNwp = Boolean(
+    vnBoot?.vsIfs?.gfs_ml || vnBoot?.vsAifs?.gfs_ml || boxBoot?.vsIfs?.gfs_ml || boxBoot?.vsAifs?.gfs_ml,
+  );
+  const isWindVar = state.variable === 'wind';
+  const pairedNwpHtml = hasPairedNwp
+    ? `
+      <div class="tr-drift-box" id="st-paired-nwp-box">
+        <div class="tr-drift-title">${escapeHtml(s.stPairedHeading)}</div>
+        <p class="lab-caveat" style="margin-bottom:6px">${escapeHtml(s.stPairedNote)}</p>
+        <div class="tr-table-wrap">
+          <table class="tr-table tr-table-compact" aria-label="${escapeHtml(s.stPairedHeading)}">
+            <thead>
+              <tr>
+                <th>${escapeHtml(s.stPairedColDomain)}</th>
+                <th>${escapeHtml(s.stPairedColVsIfs)} (${escapeHtml(unit)})</th>
+                <th>${escapeHtml(s.stPairedColVsAifs)} (${escapeHtml(unit)})</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th>${escapeHtml(s.stPairedDomainVn(suite.overallByDomain.vietnam?.nStations ?? 0, isWindVar))}</th>
+                <td>${fmtStationCi(vnBoot?.vsIfs?.gfs_ml)}</td>
+                <td>${fmtStationCi(vnBoot?.vsAifs?.gfs_ml)}</td>
+              </tr>
+              <tr>
+                <th>${escapeHtml(s.stPairedDomainBox(suite.overallByDomain.box?.nStations ?? 0))}</th>
+                <td>${fmtStationCi(boxBoot?.vsIfs?.gfs_ml)}</td>
+                <td>${fmtStationCi(boxBoot?.vsAifs?.gfs_ml)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `
+    : '';
+
   return `
     <section class="station-check-section" id="station-check-section" aria-label="${escapeHtml(t.sectionTitle)}">
       <div class="tr-header">
@@ -774,6 +813,8 @@ export function renderStationCheckSection(
       </div>
       <p class="lab-caveat">${escapeHtml(t.sigNote)} ${escapeHtml(t.era5RefNote)}</p>
 
+      ${pairedNwpHtml}
+
       <div class="lab-charts-grid">
         ${renderLeadChartSvg(report, state.variable, state.domain, locale)}
         ${renderStationMapSvg(displayStations, selectedStation?.id ?? null, unit, locale)}
@@ -786,10 +827,13 @@ export function renderStationCheckSection(
       <div class="tr-drift-box st-notes-box" role="note">
         <div class="tr-drift-title">${escapeHtml(t.notesHeading)}</div>
         <ul class="tr-drift-list">
+          <li><strong>${escapeHtml(s.stNoteStationBiasLabel)}</strong> ${escapeHtml(s.stNoteStationBiasBody)}</li>
+          <li><strong>${escapeHtml(s.stNoteIfsAifsLabel)}</strong> ${escapeHtml(s.stNoteIfsAifsBody)}</li>
           <li><strong>${escapeHtml(s.stNoteLocalTimeLabel)}</strong> ${escapeHtml(s.stNoteLocalTimeBody)}</li>
-          <li><strong>${escapeHtml(s.stNoteRepLabel)}</strong> ${escapeHtml(s.stNoteRepBody)}</li>
           <li><strong>${escapeHtml(s.stNoteVnSampleLabel)}</strong> ${escapeHtml(s.stNoteVnSampleBody(report.stationCounts.includedT2mVietnam, report.stationCounts.includedWindVietnam))}</li>
+          <li><strong>${escapeHtml(s.stNoteWindHazardLabel)}</strong> ${escapeHtml(s.stNoteWindHazardBody)}</li>
           <li><strong>${escapeHtml(s.stNoteEra5Label)}</strong> ${escapeHtml(t.era5RefNote)}</li>
+          <li><strong>${escapeHtml(s.stNoteRepLabel)}</strong> ${escapeHtml(s.stNoteRepBody)}</li>
           <li><strong>${escapeHtml(s.stNoteSourceLabel)}</strong> ${escapeHtml(s.stNoteSourceBody)}</li>
         </ul>
       </div>

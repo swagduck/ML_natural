@@ -556,6 +556,8 @@ export interface StationDomainBootstraps {
   vsRawGfs?: Record<string, StationBootstrapDiff>;
   vsStationCalGfs?: Record<string, StationBootstrapDiff>;
   vsStationClim?: Record<string, StationBootstrapDiff>;
+  vsIfs?: Record<string, StationBootstrapDiff>;
+  vsAifs?: Record<string, StationBootstrapDiff>;
 }
 
 export interface StationPointSummary {
@@ -696,6 +698,8 @@ export interface StationEvaluationResponse {
   preRegisteredDecisionRule: string;
   localTimeLimitationNote: string;
   representativenessNote: string;
+  stationBiasNote?: string;
+  windHazardNote?: string;
   elevationLapseRateKPerKm: number;
   bootstrapReplicates: number;
   testPeriod: {

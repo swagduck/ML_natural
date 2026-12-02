@@ -255,3 +255,25 @@ def test_diurnal_validity_and_lead_coverage_weights():
         assert lead_coverage_weight(lh) == 1.0
     assert 0.0 < lead_coverage_weight(132) < 1.0
     assert lead_coverage_weight(144) == 0.0
+
+
+def test_bundled_station_report_includes_paired_ifs_and_aifs_cis():
+    import json
+    from ml.evaluate_stations import DEFAULT_BUNDLED_STATION_REPORT_PATH
+
+    if not DEFAULT_BUNDLED_STATION_REPORT_PATH.is_file():
+        pytest.skip("Bundled station_evaluation.json not present")
+
+    doc = json.loads(DEFAULT_BUNDLED_STATION_REPORT_PATH.read_text(encoding="utf-8"))
+    assert "not independent of surface observations" in doc["representativenessNote"].lower()
+    assert "not be used for storm hazard communication" in doc.get("windHazardNote", "").lower()
+    assert "per-station bias subtraction" in doc.get("stationBiasNote", "").lower()
+
+    for var in ("t2m", "wind"):
+        for dom in ("vietnam", "box"):
+            b = doc["variables"][var]["bootstrapByDomain"][dom]
+            for ref_key in ("vsRawGfs", "vsStationCalGfs", "vsIfs", "vsAifs"):
+                ci = b[ref_key]["gfs_ml"]
+                assert ci["nDays"] == 125
+                assert ci["diff"] is not None
+                assert ci["ciLow"] <= ci["diff"] <= ci["ciHigh"]

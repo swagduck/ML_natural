@@ -2,7 +2,7 @@
 
 This report documents the dataset, split methodology, baselines, model architectures, untouched test-set evaluation (with 95% block-bootstrap confidence intervals), high-wind storm guard tuning, rolling drift monitoring, and honest limitations for the **GFS-ML (SE Asia)** bias-correction model packaged in [ml/models/](../ml/models/README.md).
 
-> **Framing Note:** Every metric in this report evaluates **closeness to Copernicus ERA5 reanalysis**, which is a gridded assimilation product — not ground weather station observations. Lower RMSE vs ERA5 means closer agreement with ERA5 and is **never** presented as proof of greater accuracy against reality or against ECMWF IFS/AIFS on independent station observations.
+> **Framing Note:** Sections 1–7 evaluate **closeness to Copernicus ERA5 reanalysis**, which is a gridded assimilation product — not ground weather station observations, and **not independent of surface observations** (ERA5 assimilates synoptic station reports). Lower RMSE vs ERA5 means closer agreement with ERA5 and is **never** presented as a claim that `GFS-ML` is better or more accurate than ECMWF IFS or AIFS. Section 8 verifies all models directly against NOAA GHCNh surface stations with paired block-bootstrap 95% CIs.
 
 ---
 
@@ -129,7 +129,7 @@ We tuned a smooth raised-cosine weight $w(\text{speed})$ strictly on the 44-date
 | **GFS-ML (Guarded)** | **`52.86`** *(preserved)* | **`52.86`** |
 | ERA5 Reanalysis *(smoothed 0.25°→0.5°)* | `30.31` | `10.84` *(track/phase offset)* |
 
-This case illustrates both why the storm guard is essential (preventing the ML model from erasing a `52.9 m/s` typhoon core down to `24.7 m/s`) **and** why ERA5 penalizes sharp storm cores in RMSE when GFS has any storm-track phase offset.
+This case illustrates both why the storm guard is essential (preventing the ML model from erasing a `52.9 m/s` typhoon core down to `24.7 m/s`) **and** why ERA5 penalizes sharp storm cores in RMSE when GFS has any storm-track phase offset. Because station-like surface wind is systematically lower than open-exposure wind and `GFS-ML` targets smoothed `0.5°` ERA5 fields, **`GFS-ML` wind must not be used for storm hazard communication.**
 
 ---
 
@@ -143,22 +143,22 @@ This case illustrates both why the storm guard is essential (preventing the ML m
 
 ---
 
-## 8. Milestone 6: Independent Verification Against Real Weather Stations (NOAA GHCNh)
+## 8. Milestone 6: Verification Against Real Weather Stations (NOAA GHCNh)
 
-> **Why this check matters:** Sections 1–7 evaluated **closeness to ERA5**, which is a gridded atmospheric reanalysis, not surface reality. In Milestone 6 we independently verify all forecasts against real surface weather-station observations over Southeast Asia (`0–30°N, 90–130°E`, Vietnam focus) using **NOAA NCEI Global Historical Climatology Network hourly (GHCNh)** from AWS Open Data (`noaa-ghcnh-pds`; replacing NOAA ISD, which retired on `2025-08-24`).
+> **Why this check matters:** Sections 1–7 evaluated **closeness to ERA5**, which is a gridded atmospheric reanalysis — **not** ground truth, and **not independent of surface observations** because ERA5's data assimilation system ingests synoptic surface station reports. In Milestone 6 we verify all forecasts directly against surface weather-station observations over Southeast Asia (`0–30°N, 90–130°E`, Vietnam focus) using **NOAA NCEI Global Historical Climatology Network hourly (GHCNh)** from AWS Open Data (`noaa-ghcnh-pds`; replacing NOAA ISD, which retired on `2025-08-24`).
 
 ### 8.1 Station Dataset, QC & Matching Methodology
 - **Source & Period:** `443` active candidate stations in `0–30°N, 90–130°E` downloaded across `2022-01-01` – `2026-11-28` into local gitignored storage (`ml/data/stations/obs/`, `43.62 MB` compact `.npz`). Raw station observations are never committed to git or served by the API.
 - **Quality Control:** Rejects GHCNh flagged quality codes (`2`, `3`, `6`, `7`, and alphabetic flags) and implausible values outside `[-10, 50] °C` or `[0, 60] m/s`. Observations are matched to the nearest record within `±30 min` of each forecast valid time.
 - **Inclusion Rule (locked prior to test evaluation):** `>= 70%` valid observations at `00Z`/`12Z` across the 125-day test period (`2025-07-01..2026-11-09`) AND `>= 50%` valid across `2022–2024`:
   - **2m Temperature:** **406 stations** across 18 countries/territories — **32 in Vietnam** (North `15`, Central `8`, South `9`); `233` inland, `173` coastal/island.
-  - **10m Wind Speed:** **369 stations** across 17 countries/territories — **7 in Vietnam** (North `2`, Central `2`, South `3`, all ICAO airport METAR stations, because Vietnam WMO SYNOP `wind_speed` stopped populating in GHCNh after `2026-03-31`). Because Vietnam wind has `< 15` usable stations, the **whole 0–30°N, 90–130°E box (`369` stations)** is the primary wind sample with Vietnam (`7` airports) reported as a subset.
+  - **10m Wind Speed:** **369 stations** across 17 countries/territories — **Vietnam wind rests on only 7 ICAO airport stations** (North `2`, Central `2`, South `3`, all METAR airports, because Vietnam WMO SYNOP `wind_speed` stopped populating in GHCNh after `2026-03-31`). Because Vietnam wind has `< 15` usable stations, the **whole 0–30°N, 90–130°E box (`369` stations)** is the primary wind sample, with Vietnam (`7` airports) reported as a small airport-only subset.
 - **Interpolation & Elevation Adjustment:** `0.5°` gridded fields are bilinearly interpolated to each station's exact `(lat, lon)`. For 2m temperature, the main result adjusts gridded model temperature from the bilinearly interpolated ERA5 model terrain elevation to the station's physical elevation at the standard lapse rate (`6.5 K/km`); raw unadjusted results are also reported.
 - **Baselines Fitted Strictly on 2022–2024 (zero test leakage):**
   - `Station Clim (2022–24)`: per-station, per-month, per-valid-hour (`00Z`/`12Z`) mean observed value.
-  - `Station-Cal GFS (2022–24)`: `raw_gfs − mean_train_error(station, month)` over 2022–2024 training dates.
-- **Statistical Testing & Pre-Registered Decision Rule:** Paired **day-level block bootstrap** (`2,000` replicates, resampling init days rather than correlated station-rows) for RMSE differences (`model − reference`) with 95% CIs. `GFS-ML` is judged **closer to station observations** than a baseline **only if** the 95% CI upper bound is strictly `< 0` in **both** Vietnam AND the whole box.
-- **Critical Local-Time Caveat:** All 125 test dates are `00Z` init cycles at leads `+12h, +24h, +48h, +72h, +96h, +120h`, so test valid times fall exclusively at `00Z` and `12Z` (**`07:00` and `19:00` ICT** in Vietnam). **Daily maximum and minimum temperatures are not covered by the main 125-day test.**
+  - `Station-Cal GFS (2022–24)`: simple per-station bias subtraction `raw_gfs − mean_train_error(station, month)` over 2022–2024 training dates.
+- **Statistical Testing & Pre-Registered Decision Rule:** Paired **day-level block bootstrap** (`2,000` replicates, resampling init days rather than correlated station-rows) for RMSE differences (`model − reference`) with 95% CIs. `GFS-ML` is described as **closer to station observations than raw GFS** **only where** the 95% CI upper bound is strictly `< 0` in **both** Vietnam AND the whole box. We **never** claim `GFS-ML` is "better" or "more accurate" than ECMWF IFS or ECMWF AIFS; all comparisons against IFS and AIFS are reported strictly via paired block-bootstrap 95% CIs in Section 8.4.
+- **Critical Local-Time Caveat:** All 125 test dates are `00Z` init cycles at leads `+12h, +24h, +48h, +72h, +96h, +120h`, so test valid times fall exclusively at `00Z` and `12Z` (**`07:00` and `19:00` ICT** in Vietnam). **Daily maximum and minimum temperatures are not covered by the main 125-day test**, and around `06Z`/`18Z` (`13:00`/`01:00` ICT) the live `GFS-ML` correction is **switched off by design** (Section 8.5).
 
 ### 8.2 Main Station Results — 2m Temperature (Elevation-Adjusted, `125` Test Days)
 
@@ -172,13 +172,13 @@ This case illustrates both why the storm guard is essential (preventing the ML m
 | **GFS-ML (Guarded CNN)** | **`1.346`** | `+0.296` | **`-0.231`** `[-0.264,-0.198]` | **`1.601`** | `+0.460` | **`-0.263`** `[-0.281,-0.244]` | **`+0.122`** `[+0.107,+0.139]` | `1.714` | `1.434` |
 | ECMWF IFS | `1.450` | `-0.424` | `-0.127` `[-0.164,-0.091]` | `1.600` | `-0.393` | `-0.264` `[-0.281,-0.246]` | `+0.121` `[+0.106,+0.137]` | `1.741` | `1.387` |
 | ECMWF AIFS | `1.201` | `+0.205` | `-0.376` `[-0.409,-0.343]` | `1.493` | `+0.506` | `-0.370` `[-0.388,-0.351]` | `+0.015` `[+0.002,+0.029]` | `1.584` | `1.361` |
-| *ERA5 (Reference, not truth)* | *`1.133`* | *`+0.288`* | *`-0.444`* *`[-0.479,-0.412]`* | *`1.406`* | *`+0.533`* | *`-0.458`* *`[-0.476,-0.440]`* | *`-0.073`* *`[-0.089,-0.056]`* | *`1.483`* | *`1.294`* |
+| *ERA5 (Ref., not truth, not indep. of obs)* | *`1.133`* | *`+0.288`* | *`-0.444`* *`[-0.479,-0.412]`* | *`1.406`* | *`+0.533`* | *`-0.458`* *`[-0.476,-0.440]`* | *`-0.073`* *`[-0.089,-0.056]`* | *`1.483`* | *`1.294`* |
 
 - **Raw unadjusted 2m Temp (no 6.5 K/km lapse adjustment):** Raw GFS `2.371 °C` (Box) / `2.022 °C` (Vietnam) → `GFS-ML` **`1.887 °C`** (Box, `-0.484 °C`) / **`1.624 °C`** (Vietnam, `-0.398 °C`), while `Station-Cal GFS` achieves `1.479 °C` / `1.311 °C`.
-- **Hottest 5% Temperature Extremes (`≥ 30.2 °C` VN / `≥ 30.0 °C` Box):** `GFS-ML` cuts Raw GFS cold-bias error sharply: Vietnam `2.427` → **`1.751 °C`** (`-0.676 °C`, CI `[-0.774, -0.595]`), beating `Station-Cal GFS` (`1.963 °C`) and `IFS` (`2.209 °C`); Box `2.658` → **`1.825 °C`** (`-0.833 °C`).
+- **Hottest 5% Temperature Extremes (`≥ 30.2 °C` VN / `≥ 30.0 °C` Box):** `GFS-ML` reduces error relative to Raw GFS (`2.427` → `1.751 °C` in Vietnam, `-0.676 °C`, CI `[-0.774, -0.595]`; `2.658` → `1.825 °C` in Box, `-0.833 °C`). For reference, `Station-Cal GFS` is `1.963 °C`, `IFS` is `2.209 °C`, and `AIFS` is `1.454 °C` in Vietnam.
 - **Pre-Registered Decision Rule (2m Temp):**
-  - **vs Raw GFS:** **PASSED** (`GFS-ML` is statistically closer to station observations than Raw GFS in both Vietnam `[-0.264, -0.198]` and Whole Box `[-0.281, -0.244]`, and also closer than ECMWF IFS in Vietnam `1.346` vs `1.450 °C` and tied across the box).
-  - **vs Station-Calibrated GFS:** **NOT MET** (`Station-Cal GFS` is statistically closer than `GFS-ML` in both Vietnam `+0.036 °C` `[+0.007, +0.065]` and Box `+0.122 °C` `[+0.107, +0.139]`). Notice why: `ERA5 (Reference)` itself has a `+0.29 °C` (Vietnam) / `+0.53 °C` (inland box) warm offset vs elevation-adjusted surface stations, and `GFS-ML` faithfully inherits ERA5's exact warm bias (`+0.30 °C` / `+0.61 °C`).
+  - **vs Raw GFS:** **PASSED** — `GFS-ML` is **closer to station observations than raw GFS** at `00Z`/`12Z` in both Vietnam (`-0.231 °C`, 95% CI `[-0.264, -0.198]`) and the Whole Box (`-0.263 °C`, 95% CI `[-0.281, -0.244]`).
+  - **vs Station-Calibrated GFS (simple per-station bias subtraction):** **NOT MET** — a simple per-station bias subtraction (`Station-Cal GFS`) beat `GFS-ML` at stations in both Vietnam (`+0.036 °C`, 95% CI `[+0.007, +0.065]`) and the Box (`+0.122 °C`, 95% CI `[+0.107, +0.139]`). **Why:** `GFS-ML` is trained against 0.5° ERA5 targets, and ERA5 itself carries a systematic warm target offset relative to elevation-adjusted surface stations (`+0.288 °C` in Vietnam / `+0.533 °C` across the box). `GFS-ML` reproduces ERA5's warm offset (`+0.296 °C` / `+0.460 °C`), whereas simple per-station bias subtraction removes each station's local offset directly (`-0.212 °C` / `-0.059 °C`).
 
 ### 8.3 Main Station Results — 10m Wind Speed (`125` Test Days)
 
@@ -190,27 +190,42 @@ This case illustrates both why the storm guard is essential (preventing the ML m
 | Grid Clim Bias | `2.114` | `+0.961` | `0.572` | `-0.169` `[-0.185,-0.152]` | `+0.693` `[+0.661,+0.722]` | `1.710` | `-0.099` `[-0.117,-0.080]` | `1.643` | `2.605` |
 | Grid LightGBM | `1.955` | `+0.938` | `0.595` | `-0.328` `[-0.360,-0.296]` | `+0.534` `[+0.496,+0.569]` | `1.704` | `-0.104` `[-0.137,-0.072]` | `1.540` | `2.393` |
 | CNN (Unguarded) | `1.995` | `+0.987` | `0.600` | `-0.288` `[-0.316,-0.259]` | `+0.574` `[+0.537,+0.609]` | `1.667` | `-0.142` `[-0.175,-0.110]` | `1.570` | `2.443` |
-| **GFS-ML (Guarded CNN)** | **`2.013`** | `+0.993` | `0.601` | **`-0.271`** `[-0.294,-0.245]` | **`+0.591`** `[+0.558,+0.624]` | **`1.674`** | **`-0.134`** `[-0.166,-0.104]` | `1.571` | `2.474` |
+| **GFS-ML (Guarded CNN)** | **`2.013`** | `+0.993` | `0.601` | **`-0.271`** `[-0.294,-0.246]` | **`+0.591`** `[+0.558,+0.624]` | **`1.674`** | **`-0.134`** `[-0.166,-0.104]` | `1.571` | `2.474` |
 | ECMWF IFS | `2.034` | `+0.900` | `0.591` | `-0.249` `[-0.278,-0.220]` | `+0.613` `[+0.575,+0.651]` | `1.614` | `-0.194` `[-0.237,-0.152]` | `1.641` | `2.455` |
 | ECMWF AIFS | `1.891` | `+0.708` | `0.610` | `-0.393` `[-0.428,-0.358]` | `+0.469` `[+0.428,+0.508]` | `1.486` | `-0.322` `[-0.364,-0.280]` | `1.500` | `2.304` |
-| *ERA5 (Reference, not truth)* | *`1.997`* | *`+0.974`* | *`0.625`* | *`-0.286`* *`[-0.323,-0.251]`* | *`+0.575`* *`[+0.532,+0.617]`* | *`1.592`* | *`-0.217`* *`[-0.264,-0.171]`* | *`1.568`* | *`2.447`* |
+| *ERA5 (Ref., not truth, not indep. of obs)* | *`1.997`* | *`+0.974`* | *`0.625`* | *`-0.286`* *`[-0.323,-0.251]`* | *`+0.575`* *`[+0.532,+0.617]`* | *`1.592`* | *`-0.217`* *`[-0.264,-0.171]`* | *`1.568`* | *`2.447`* |
 
 - **Pre-Registered Decision Rule (10m Wind):**
-  - **vs Raw GFS:** **PASSED** (`GFS-ML` is statistically closer to station observations than Raw GFS in both Box `[-0.294, -0.245]` and Vietnam `[-0.166, -0.104]`, matching `ERA5 Reference` `1.997` and slightly closer than `IFS` `2.034` across the box).
-  - **vs Station-Calibrated GFS:** **NOT MET** by a wide margin (`+0.591 m/s` Box / `+0.305 m/s` Vietnam). **Key physical reason:** Every `0.25°`/`0.5°` gridded model — including ERA5 (`+0.974 m/s` bias), IFS (`+0.900`), AIFS (`+0.708`), and Raw GFS (`+1.097`) — has a large positive wind-speed representativeness bias at sheltered inland and coastal surface anemometers. Because `GFS-ML` targets ERA5, it stops at ERA5's bias (`+0.993 m/s`), whereas `Station-Cal GFS` removes each station's local sheltering bias (`+0.052 m/s`).
-- **Wind Extremes & Sub-Region Caveats:** On the windiest 5% of observations (`≥ 5.1 m/s`), `GFS-ML` improves slightly over Raw GFS across the box (`4.161` → `4.045 m/s`, `-0.117 m/s`), **but is worse than Raw GFS on the 7 Vietnam airports** (`2.328` → `2.710 m/s`, `+0.382 m/s`, CI `[+0.247, +0.527]`, bias `-1.46` → `-2.07 m/s`) because moderate `5–12 m/s` winds sit below the `14–20 m/s` storm guard. Similarly, in Northern Vietnam (`2` airports: Noi Bai & Cat Bi), `GFS-ML` (`1.431 m/s`) trails Raw GFS (`1.321 m/s`).
+  - **vs Raw GFS:** **PASSED** — `GFS-ML` is **closer to station observations than raw GFS** at `00Z`/`12Z` in both the Whole Box (`-0.271 m/s`, 95% CI `[-0.294, -0.246]`) and Vietnam (`-0.134 m/s`, 95% CI `[-0.166, -0.104]`, noting that Vietnam wind rests on only `7` ICAO airports).
+  - **vs Station-Calibrated GFS (simple per-station bias subtraction):** **NOT MET** by a wide margin (`+0.591 m/s` Box, CI `[+0.558, +0.624]`; `+0.305 m/s` Vietnam, CI `[+0.239, +0.370]`). **Why:** Every `0.25°`/`0.5°` gridded product — including ERA5 (`+0.974 m/s`), IFS (`+0.900`), AIFS (`+0.708`), and Raw GFS (`+1.097`) — sits well above sheltered land/airport anemometers. Because `GFS-ML` targets ERA5, it stops at ERA5's target offset (`+0.993 m/s`), whereas simple per-station bias subtraction removes each station's local sheltering offset directly (`+0.052 m/s`).
+- **Wind Extremes, Sample Size & Storm-Hazard Caution:**
+  - **Vietnam sample limitation:** Vietnam wind verification rests on only **7 ICAO airports** (`5,204` test pairs), because Vietnam WMO SYNOP wind stopped populating in GHCNh after March 2026. On the windiest 5% of observations (`≥ 5.1 m/s`), `GFS-ML` has lower RMSE than Raw GFS across the box (`4.161` → `4.045 m/s`, `-0.117 m/s`), **but higher RMSE than Raw GFS on the 7 Vietnam airports** (`2.328` → `2.710 m/s`, `+0.382 m/s`, CI `[+0.247, +0.527]`, bias `-1.46` → `-2.07 m/s`) because moderate `5–12 m/s` winds sit below the `14–20 m/s` storm guard. Similarly, in Northern Vietnam (`2` airports: Noi Bai & Cat Bi), `GFS-ML` (`1.431 m/s`) has higher RMSE than Raw GFS (`1.321 m/s`).
+  - **Do not use `GFS-ML` wind for storm hazard communication:** Station-like surface wind (sheltered land/airport anemometers) is **systematically lower than open-exposure wind** (exposed coastlines, open water, and storm-core gusts). Reducing RMSE against sheltered stations or smoothed `0.5°` ERA5 targets must **not** be mistaken for reliable storm-wind guidance; **`GFS-ML` wind must not be used for storm hazard communication.**
 
-### 8.4 Operational-Like Check (`00Z`/`12Z` Cycles & Unseen `06Z`/`18Z` Diurnal Hours) — Issue Found & Fixed
+### 8.4 Paired Block-Bootstrap Comparisons: `GFS-ML` vs ECMWF IFS & ECMWF AIFS (`2,000` Replicates)
+
+Every comparison below reports `RMSE(GFS-ML) − RMSE(Reference)` with a 95% paired day-level block-bootstrap confidence interval across the 125 test dates (`00Z`/`12Z` valid times only). Negative values indicate lower station RMSE for `GFS-ML`; positive values indicate lower station RMSE for the reference model.
+
+| Variable & Domain | `n` (Stations / Pairs) | `GFS-ML` RMSE | `IFS` RMSE | `GFS-ML − IFS` (95% CI) | `AIFS` RMSE | `GFS-ML − AIFS` (95% CI) | What the CI Supports |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | --- |
+| **T2m (elev-adj), Vietnam** (`°C`) | `32` / `20,148` | `1.346` | `1.450` | **`-0.104`** `[-0.140, -0.066]` | `1.201` | **`+0.145`** `[+0.124, +0.167]` | Lower RMSE than IFS on these 32 VN stations at `00Z`/`12Z`; AIFS is closer than `GFS-ML`. |
+| **T2m (elev-adj), SE Asia Box** (`°C`) | `406` / `273,613` | `1.601` | `1.600` | `+0.001` `[-0.014, +0.016]` *(n.s.)* | `1.493` | **`+0.108`** `[+0.097, +0.118]` | Indistinguishable from IFS across the box (CI includes `0`); AIFS is closer than `GFS-ML`. |
+| **10m Wind, SE Asia Box** (`m/s`) | `369` / `237,017` | `2.013` | `2.034` | `-0.021` `[-0.044, +0.001]` *(n.s.)* | `1.891` | **`+0.122`** `[+0.101, +0.146]` | Indistinguishable from IFS across the box (CI includes `0`); AIFS is closer than `GFS-ML`. |
+| **10m Wind, Vietnam** (`m/s`) | `7` airports / `5,204` | `1.674` | `1.614` | **`+0.060`** `[+0.029, +0.088]` | `1.486` | **`+0.188`** `[+0.153, +0.222]` | Both IFS and AIFS have statistically lower RMSE than `GFS-ML` on the 7 Vietnam airports. |
+
+**Strict interpretation:** These CIs do **not** support claiming that `GFS-ML` is better or more accurate than ECMWF IFS or ECMWF AIFS. Across the full 406-/369-station SE Asia box, `GFS-ML` is statistically indistinguishable from IFS on both elevation-adjusted T2m (`[-0.014, +0.016] °C`) and 10m wind (`[-0.044, +0.001] m/s`), has higher RMSE than IFS on Vietnam's 7 wind airports (`[+0.029, +0.088] m/s`), and has higher RMSE than AIFS in every variable and domain. *(Raw unadjusted 2m temperature without the `6.5 K/km` lapse correction is also logged in `station_evaluation.json` — `GFS-ML − IFS`: `-0.301 °C` `[-0.333, -0.270]` VN, `-0.239 °C` `[-0.263, -0.216]` Box; `GFS-ML − AIFS`: `+0.082 °C` `[+0.065, +0.100]` VN, `+0.111 °C` `[+0.097, +0.125]` Box — largely reflecting IFS's unadjusted terrain-height mismatch before lapse adjustment.)*
+
+### 8.5 Operational-Like Check (`00Z`/`12Z` Cycles & Unseen `06Z`/`18Z` Diurnal Hours) — Switched Off Around `06Z`/`18Z` by Design
 We evaluated archived pipeline outputs (`55` runs, `2026-11-01..2026-11-28`, `00Z` & `12Z` cycles, `00Z`/`12Z` valid hours) PLUS `112` real operational `06Z`/`18Z` GFS frames (`2026-11-12..2026-11-25`, valid `13:00`/`01:00` ICT):
-- **Unseen `12Z` cycle & `36h` lead at `00Z`/`12Z` valid hours:** `GFS-ML` generalized cleanly — Temp Box `2.286` → **`1.803 °C`** (`-0.483 °C`, CI `[-0.533, -0.430]`), Vietnam `2.077` → **`1.421 °C`** (`-0.656 °C`); Wind Box `2.085` → **`1.904 m/s`** (`-0.180 m/s`), Vietnam `1.761` → `1.735 m/s`.
+- **Unseen `12Z` cycle & `36h` lead at `00Z`/`12Z` valid hours:** `GFS-ML` remained closer to station observations than Raw GFS — Temp Box `2.286` → **`1.803 °C`** (`-0.483 °C`, CI `[-0.533, -0.430]`), Vietnam `2.077` → **`1.421 °C`** (`-0.656 °C`); Wind Box `2.085` → **`1.904 m/s`** (`-0.180 m/s`), Vietnam `1.761` → `1.735 m/s`.
 - **Unseen diurnal valid hours `06Z` (`13:00` ICT) & `18Z` (`01:00` ICT) — BEFORE FIX:** Because channel `sin_hour` was identically `0.0` during training, extrapolating to `sin_hour = ±1.0` caused **statistically significant degradation on Vietnam afternoon (`06Z`) wind** (`Raw GFS 1.581` → **`GFS-ML 1.716 m/s`**, **`+0.135 m/s`**, 95% CI `[+0.055, +0.214]`, bias `-0.438` → `-0.714 m/s`) and injected a `+0.93 °C` warm bias shift at `18Z` (`-0.319` → `+0.610 °C` across the box).
-- **Safest Fix Implemented (`ml/features.py` + `ml/inference.py`):** Added smooth 12-hour raised-cosine diurnal validity weighting `w_diurnal(h) = cos²(π·h/12)`:
+- **Safest Fix Implemented (`ml/features.py` + `ml/inference.py`) — Switched Off Around `06Z`/`18Z` by Design:** Added smooth 12-hour raised-cosine diurnal validity weighting `w_diurnal(h) = cos²(π·h/12)`:
   - `w = 1.0` strictly at validated `00Z`/`12Z` valid hours (`07:00`/`19:00` ICT — zero change on any validated test frame).
   - `w = 0.5` at intermediate 3-hourly playback steps (`03Z/09Z/15Z/21Z`) for smooth animations.
-  - `w = 0.0` (unmodified raw GFS) at unvalidated `06Z`/`18Z` hours (`13:00`/`01:00` ICT) and outside leads `12–120h`.
+  - `w = 0.0` (**switched off by design**, returning unmodified raw GFS) around unvalidated `06Z`/`18Z` hours (`13:00`/`01:00` ICT) and outside leads `12–120h`.
   - **AFTER FIX:** `06Z` Vietnam wind regression eliminated (`diff = 0.000 m/s`, never worse than raw GFS); `18Z` overnight warm bias shift eliminated; live `gfs_ml` frames regenerated and labeled **"Corrected only where validated"** in both Layers and Model Lab (EN + VI).
 
-### 8.5 Experimental Station-Trained LightGBM (Part C — 20% Spatial Holdout, Not Live)
+### 8.6 Experimental Station-Trained LightGBM (Part C — 20% Spatial Holdout, Not Live)
 To separate **"grid-target (ERA5) ceiling"** from **"ML capacity"**, we trained an experimental LightGBM directly on station residuals (`obs − interpolated_GFS`) on 80% of stations (`2022–2024` train, `2025-H1` val) and evaluated on the 125-day test period including **20% completely unseen spatial holdout stations** (`82` temp / `73` wind; **not** integrated into the live pipeline):
 
 | Variable | Split | Raw GFS | Station-Cal GFS | Grid GFS-ML CNN | **Station LightGBM (Exp.)** | Sta-LGBM − Grid CNN (95% CI) |
@@ -222,13 +237,13 @@ To separate **"grid-target (ERA5) ceiling"** from **"ML capacity"**, we trained 
 | **10m Wind (`m/s`)** | **Unseen spatial holdout (Box, `73`)** | `2.474` | `1.601` | `2.241` | **`1.822`** | **`-0.419`** `[-0.467, -0.370]` |
 | **10m Wind (`m/s`)** | **Unseen spatial holdout (Vietnam, `1`)** | `2.054` | `1.152` | `1.277` | `1.353` | `+0.075` `[+0.023, +0.127]` |
 
-**Takeaway:** Training directly against stations eliminates the ERA5-vs-station warm & wind-speed offsets and even generalizes cleanly to **completely unseen stations** (`1.432 °C` Box / `1.271 °C` Vietnam on unseen temp stations — matching or beating `Station-Cal GFS` without ever seeing those stations' history!). However, point-level wind at an individual unseen airport (`n=1` in Vietnam) remains sensitive to local exposure.
+**Takeaway:** Training directly against stations eliminates the ERA5-vs-station target offsets and lowers station RMSE even on unseen holdout stations (`1.432 °C` Box / `1.271 °C` Vietnam on unseen temp stations). However, point-level wind at an individual unseen airport (`n=1` in Vietnam) remains sensitive to local exposure, and station-like wind remains systematically lower than open-exposure wind so station-trained wind must likewise not be used for storm hazard communication.
 
 ---
 
 ## 9. What Remains Unproven & Next Steps
 
-1. **Daily max/min temperature (`06Z`/`18Z`):** Because `GFS-ML` was trained only on `00Z`/`12Z` valid times (`07:00`/`19:00` ICT) and now safely tapers to unmodified GFS at `06Z`/`18Z`, diurnal extremes remain uncorrected. Training on 6-hourly cycles/valid times (`00Z/06Z/12Z/18Z`) is the clear next upgrade.
-2. **Vietnam surface wind network:** Only `7` Vietnam ICAO airports had continuous wind records through Nov 2026 in GHCNh (WMO SYNOP wind paused after March 2026), and `GFS-ML` under-predicts moderate-strong `≥ 5.1 m/s` airport winds.
-3. **Tropical cyclone intensity & GFS v17:** ERA5 smooths intense vortices, and retraining will be required after NOAA deploys GFS v17.
-4. **Station-calibrated operational post-processing:** For point forecasts at known stations or cities, combining `GFS-ML` with station observations (like the Part C experiment) beats ERA5-only grid correction substantially.
+1. **Daily max/min temperature (`06Z`/`18Z` switched off by design):** Because `GFS-ML` was trained only on `00Z`/`12Z` valid times (`07:00`/`19:00` ICT) and is switched off around `06Z`/`18Z` (`13:00`/`01:00` ICT) by design, diurnal extremes remain uncorrected. Training on 6-hourly cycles/valid times (`00Z/06Z/12Z/18Z`) is the clear next upgrade.
+2. **Vietnam surface wind network (`7` airports only) & storm-hazard boundary:** Vietnam wind verification rests on only `7` ICAO airports (WMO SYNOP wind paused after March 2026), `GFS-ML` increases error on moderate-strong `≥ 5.1 m/s` winds at those 7 airports, and station-like wind is systematically lower than open-exposure wind — so `GFS-ML` wind must **not** be used for storm hazard communication.
+3. **ERA5 non-independence & GFS v17:** ERA5 assimilates surface observations (so it is not an independent reference) and smooths intense vortices; retraining will be required after NOAA deploys GFS v17.
+4. **Per-station bias vs grid targets:** At known weather stations, a simple per-station bias subtraction (`Station-Cal GFS`) beat `GFS-ML` because ERA5 grid targets carry systematic offsets relative to point sensors. Combining grid forecasts with direct station calibration (such as Part C for temperature) is required to beat station-bias baselines.

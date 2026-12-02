@@ -628,8 +628,7 @@ function renderTrainingReportSection(
         : s.trGateRationaleFailVi
       : gate.rationale;
 
-  const reanalysisNoteText =
-    locale === 'vi' ? t.era5ReanalysisCaveat : (report.era5ReanalysisNote ?? t.era5ReanalysisCaveat);
+  const reanalysisNoteText = t.era5ReanalysisCaveat;
 
   const varEval = report.test.byVariable[variable];
   const overall = varEval?.overallByRegion?.[region] ?? {};

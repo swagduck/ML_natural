@@ -119,6 +119,32 @@ function makeMockStationReport(): StationEvaluationResponse {
                 significantlyBetter: true,
               },
             },
+            vsIfs: {
+              gfs_ml: {
+                nDays: 125,
+                nSamples: 19000,
+                rmseModel: 1.85,
+                rmseRef: 1.72,
+                diff: 0.13,
+                ciLow: 0.09,
+                ciHigh: 0.17,
+                significant: true,
+                significantlyBetter: false,
+              },
+            },
+            vsAifs: {
+              gfs_ml: {
+                nDays: 125,
+                nSamples: 19000,
+                rmseModel: 1.85,
+                rmseRef: 1.65,
+                diff: 0.2,
+                ciLow: 0.16,
+                ciHigh: 0.24,
+                significant: true,
+                significantlyBetter: false,
+              },
+            },
           },
           box: {
             vsRawGfs: {
@@ -132,6 +158,32 @@ function makeMockStationReport(): StationEvaluationResponse {
                 ciHigh: -0.44,
                 significant: true,
                 significantlyBetter: true,
+              },
+            },
+            vsIfs: {
+              gfs_ml: {
+                nDays: 125,
+                nSamples: 170000,
+                rmseModel: 1.95,
+                rmseRef: 1.95,
+                diff: 0.0,
+                ciLow: -0.015,
+                ciHigh: 0.015,
+                significant: false,
+                significantlyBetter: false,
+              },
+            },
+            vsAifs: {
+              gfs_ml: {
+                nDays: 125,
+                nSamples: 170000,
+                rmseModel: 1.95,
+                rmseRef: 1.84,
+                diff: 0.11,
+                ciLow: 0.098,
+                ciHigh: 0.122,
+                significant: true,
+                significantlyBetter: false,
               },
             },
           },
@@ -372,11 +424,28 @@ describe('Station Check View (Milestone 6)', () => {
       expect(html).toContain('role="button"');
       expect(html).toContain(locale === 'en' ? '07:00 and 19:00' : '07:00 và 19:00');
       expect(html).toContain('NOIBAI INTL');
+      expect(html).toContain('st-paired-nwp-box');
+      expect(html).toContain('GFS-ML − IFS');
+      expect(html).toContain('GFS-ML − AIFS');
+      expect(html).toContain(
+        locale === 'en'
+          ? 'not independent of surface observations'
+          : 'không độc lập với quan trắc bề mặt',
+      );
+      expect(html).toContain(
+        locale === 'en'
+          ? 'must not be used for storm hazard communication'
+          : 'không dùng gió GFS-ML cho truyền thông cảnh báo bão',
+      );
+      expect(html).toContain(
+        locale === 'en' ? 'switched off by design' : 'cố ý tắt theo thiết kế',
+      );
       expect(html).toContain(STATION_I18N[locale].validatedOnlyBadge);
       expect(html.toLowerCase()).not.toContain('<a ');
       expect(html.toLowerCase()).not.toContain('target="_blank"');
       expect(html.toLowerCase()).not.toContain('window.open');
       expect(html.toLowerCase()).not.toContain('more accurate');
+      expect(html.toLowerCase()).not.toContain('chính xác hơn');
     }
   });
 });

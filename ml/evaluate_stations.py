@@ -80,7 +80,21 @@ REPRESENTATIVENESS_NOTE = (
     "grid sampled via bilinear interpolation, whereas GHCNh measures a point sensor at a "
     "specific station exposure/elevation. Temperature is elevation-adjusted at 6.5 K/km from "
     "ERA5 model terrain height to station elevation (raw unadjusted results are also reported). "
-    "ERA5 is shown as a reanalysis reference, NOT as ground truth."
+    "ERA5 is NOT independent of surface observations (it assimilates synoptic station reports) "
+    "and is shown strictly as a reanalysis reference, NOT as ground truth."
+)
+
+STATION_BIAS_EXPLANATION_NOTE = (
+    "A simple per-station bias subtraction (Station-Cal GFS, fitted on 2022-2024) beat GFS-ML "
+    "at weather stations on both 2m temperature and 10m wind. Because GFS-ML is trained against "
+    "0.5-degree ERA5 grid targets, it inherits systematic ERA5-vs-station target offsets "
+    "(warm surface bias and open-grid vs sheltered-anemometer wind offset), whereas per-station "
+    "bias subtraction removes each station's local offset directly."
+)
+
+WIND_HAZARD_NOTE = (
+    "Station-like wind (typical sheltered surface anemometers) is systematically lower than "
+    "open-exposure wind; accordingly, GFS-ML wind must NOT be used for storm hazard communication."
 )
 
 
@@ -547,11 +561,13 @@ def _evaluate_variable_suite(
             "models": dom_models,
         }
 
-        # Paired day-level block bootstraps vs raw_gfs, station_cal_gfs, station_clim
+        # Paired day-level block bootstraps vs raw_gfs, station_cal_gfs, station_clim, ifs, aifs
         if dom_key in ("box", "vietnam", "inland_only", "coastal_island_only", "vietnam_inland_only", "rest_of_box"):
             b_vs_raw: dict[str, Any] = {}
             b_vs_cal: dict[str, Any] = {}
             b_vs_clim: dict[str, Any] = {}
+            b_vs_ifs: dict[str, Any] = {}
+            b_vs_aifs: dict[str, Any] = {}
             for m in model_names:
                 if m != "raw_gfs":
                     b_vs_raw[m] = paired_day_block_bootstrap_rmse(
@@ -574,10 +590,26 @@ def _evaluate_variable_suite(
                         obs_sub,
                         day_sub,
                     )
+                if m != "ifs" and "ifs" in preds_by_model:
+                    b_vs_ifs[m] = paired_day_block_bootstrap_rmse(
+                        preds_by_model[m][:, :, st_mask],
+                        preds_by_model["ifs"][:, :, st_mask],
+                        obs_sub,
+                        day_sub,
+                    )
+                if m != "aifs" and "aifs" in preds_by_model:
+                    b_vs_aifs[m] = paired_day_block_bootstrap_rmse(
+                        preds_by_model[m][:, :, st_mask],
+                        preds_by_model["aifs"][:, :, st_mask],
+                        obs_sub,
+                        day_sub,
+                    )
             bootstrap_by_domain[dom_key] = {
                 "vsRawGfs": b_vs_raw,
                 "vsStationCalGfs": b_vs_cal,
                 "vsStationClim": b_vs_clim,
+                "vsIfs": b_vs_ifs,
+                "vsAifs": b_vs_aifs,
             }
 
     # By lead hour (for box and vietnam)
@@ -1323,6 +1355,8 @@ def run_station_evaluation(
         "preRegisteredDecisionRule": PRE_REGISTERED_DECISION_RULE,
         "localTimeLimitationNote": LOCAL_TIME_LIMITATION_NOTE,
         "representativenessNote": REPRESENTATIVENESS_NOTE,
+        "stationBiasNote": STATION_BIAS_EXPLANATION_NOTE,
+        "windHazardNote": WIND_HAZARD_NOTE,
         "elevationLapseRateKPerKm": STANDARD_LAPSE_RATE_K_PER_KM,
         "bootstrapReplicates": BOOTSTRAP_REPLICATES,
         "testPeriod": {
@@ -1361,6 +1395,16 @@ def run_station_evaluation(
     }
 
     if write_outputs:
+        # Preserve optional Part C stationTrainedExperiment section if already merged
+        for existing_src in (DEFAULT_BUNDLED_STATION_REPORT_PATH, DEFAULT_WEB_STATION_REPORT_PATH):
+            if existing_src.is_file():
+                try:
+                    prev = json.loads(existing_src.read_text(encoding="utf-8"))
+                    if isinstance(prev, dict) and "stationTrainedExperiment" in prev:
+                        report["stationTrainedExperiment"] = prev["stationTrainedExperiment"]
+                        break
+                except Exception:
+                    pass
         for dst in (DEFAULT_WEB_STATION_REPORT_PATH, DEFAULT_BUNDLED_STATION_REPORT_PATH):
             dst.parent.mkdir(parents=True, exist_ok=True)
             tmp = dst.with_name(f".{dst.stem}.tmp.{os.getpid()}.json")
@@ -1388,6 +1432,12 @@ def main(argv: list[str] | None = None) -> int:
         dr = v["decisionRule"]
         print("  Decision vs Raw GFS:", dr["closerThanRawGfs"])
         print("  Decision vs Sta-Cal:", dr["closerThanStationCalGfs"])
+        for dom in ("vietnam", "box"):
+            b = v["bootstrapByDomain"][dom]
+            b_ifs = b.get("vsIfs", {}).get("gfs_ml")
+            b_aifs = b.get("vsAifs", {}).get("gfs_ml")
+            print(f"  GFS-ML vs IFS  ({dom:7s}): {b_ifs}")
+            print(f"  GFS-ML vs AIFS ({dom:7s}): {b_aifs}")
 
     op = report["operationalArchiveCheck"]
     if op.get("available"):
