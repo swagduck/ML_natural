@@ -687,6 +687,8 @@ def run_eval_all(catalog: dict[str, Any]) -> dict[str, Any]:
     hparams_doc = json.loads(M7_HPARAMS_PATH.read_text(encoding="utf-8"))
     ablation_doc = json.loads(M7_ABLATION_PATH.read_text(encoding="utf-8")) if M7_ABLATION_PATH.is_file() else {}
     quality_doc = json.loads(M7_QUALITY_REPORT_PATH.read_text(encoding="utf-8")) if M7_QUALITY_REPORT_PATH.is_file() else {}
+    unet_p = ML_ARTIFACTS_DIR / "m7_unet_comparison.json"
+    unet_doc = json.loads(unet_p.read_text(encoding="utf-8")) if unet_p.is_file() else None
 
     stations = catalog["stations"]
     n_st = len(stations)
@@ -1394,6 +1396,7 @@ def run_eval_all(catalog: dict[str, Any]) -> dict[str, Any]:
         "modelFiles": saved_model_files,
         "supportRadiusByVariable": support_radius_by_var,
         "variables": results_by_var,
+        "sparseUnetComparison": unet_doc,
         "archivePipeline30dReference": archive_30d,
         "caveats": {
             "landOnly": "Applied on land cells only (smooth raised-cosine land-fraction weight) and faded smoothly to raw GFS beyond the verified station support radius.",

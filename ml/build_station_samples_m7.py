@@ -244,7 +244,7 @@ def _load_optional_ecmwf_and_era5_for_lead(
                 out["era5_wind_ms"] = ew.astype(np.float32)
 
     for model_key, prefix in (("ifs", "ifs"), ("aifs", "aifs")):
-        ec_p = ECMWF_TEST_DIR / f"{dstr}_{model_key}.npz"
+        ec_p = ECMWF_TEST_DIR / model_key / f"{dstr}.npz"
         if not ec_p.is_file():
             continue
         with np.load(ec_p, allow_pickle=False) as d:
@@ -252,7 +252,7 @@ def _load_optional_ecmwf_and_era5_for_lead(
             if lead_hour in leads:
                 li = leads.index(lead_hour)
                 t_key = "t2m_c" if "t2m_c" in d else f"{model_key}_t2m_c"
-                w_key = "wind_ms" if "wind_ms" in d else f"{model_key}_wind_ms"
+                w_key = "wind_speed_ms" if "wind_speed_ms" in d else ("wind_ms" if "wind_ms" in d else f"{model_key}_wind_ms")
                 if t_key in d and w_key in d:
                     mt = bilinear_sample_box(d[t_key][li].astype(np.float32), st_lats, st_lons)
                     mw = bilinear_sample_box(d[w_key][li].astype(np.float32), st_lats, st_lons)
