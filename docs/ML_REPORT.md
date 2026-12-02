@@ -241,7 +241,40 @@ To separate **"grid-target (ERA5) ceiling"** from **"ML capacity"**, we trained 
 
 ---
 
-## 9. What Remains Unproven & Next Steps
+## 9. Milestone 7 — Pre-Registered Decision Rules (Station-Trained Multi-Cycle Bias Corrector)
+
+> **Pre-registration notice:** Committed prior to downloading or inspecting any Milestone 7 test-period multi-cycle results. All hyperparameters, optional-variable ablations, and feature selections are fixed strictly on `2022–2024` train and `2025-H1` validation splits (5-day leakage gaps); the `125`-date test period (`2025-07-01` – `2026-11-09`, all four GFS cycles `00/06/12/18Z`) is evaluated once without tuning.
+
+### 9.1 Evaluation Scenarios & Blocked Spatial Holdout
+- **S1 (Known stations, future time):** All training stations evaluated over the untouched `125`-date test period (all four cycles). Reference baseline: per-station `(station, month, local_solar_hour_bucket)` bias fitted strictly on `2022–2024`.
+- **S2 (Unseen stations, future time — PRIMARY integration scenario):** Blocked `K = 5` geographic K-means spatial CV over stations. For each held-out block, training uses only stations outside the held-out block **and** outside a **`100 km` geodesic exclusion buffer** around every held-out station. Predictions on each held-out block over the `125` test dates are pooled across all 5 folds.
+- **Baselines evaluated on common samples:** Raw GFS (elevation-adjusted at `6.5 K/km` for T2m), shipped `GFS-ML v1` (ERA5-trained CNN with diurnal `06Z`/`18Z` switch-off, storm guard, and feathering), **IDW spatial-transfer baseline** (inverse-distance-weighted bias of the `5` nearest training stations outside the 100 km buffer, per month and local solar hour bucket), ECMWF IFS & AIFS (where `00Z` cycle exists), and ERA5 (as reanalysis reference only — never truth).
+
+### 9.2 Confidence Intervals & Dual Bootstrap
+- For every paired RMSE difference `ΔRMSE = RMSE(M7) − RMSE(Reference)` (negative = closer to station observations for M7), we compute:
+  1. **Paired day-level block bootstrap** (`2,000` replicates resampling forecast days), and
+  2. **Paired spatial-block bootstrap** (`2,000` replicates resampling the `K = 5` geographic blocks) as a spatial-correlation sensitivity check.
+- **Decision CI:** Always use the **wider** 95% confidence interval of `(day_bootstrap, spatial_block_bootstrap)` for every gate decision.
+
+### 9.3 Strict Integration Gate (Applied Independently Per Variable: `t2m`, `wind`)
+A candidate M7 model counts as **closer to station observations than baseline X** only if the wider 95% CI of `RMSE(M7) − RMSE(X)` lies **strictly below zero (`ci95High < 0`)** in **S2** both:
+1. Pooled over the **whole Southeast Asia box** (`0–30°N, 90–130°E`), **AND**
+2. Inside the **Vietnam subset** (`32` T2m stations / `7` wind airports).
+
+To earn **`INTEGRATE`** (`gfs_ml2`) for a variable, the M7 model must pass **ALL** of the following:
+- **Beat all three required baselines in S2 (Box AND Vietnam):**
+  - `X₁ = Raw GFS` (elevation-adjusted for T2m)
+  - `X₂ = GFS-ML v1` (shipped ERA5-trained CNN)
+  - `X₃ = IDW 5-nearest spatial-transfer baseline`
+- **Veto Condition 1 — No diurnal degradation vs Raw GFS:** Must **not** be statistically worse than Raw GFS (`ci95Low > 0` fails veto) in **any** of the four local-solar-hour buckets (`00–06`, `06–12`, `12–18`, `18–24` LST) — in S2 Box or Vietnam.
+- **Veto Condition 2 — Afternoon heat & extremes:** Must **not** be statistically worse than Raw GFS during **afternoon heat (`12–16` local solar time)** or on the **hottest 5% of observed temperatures** (`t2m`).
+- **Veto Condition 3 — Strongest winds (`wind` only):** Must **not** worsen the **strongest 5% of observed winds** vs Raw GFS.
+
+If a variable fails any gate or veto criterion, it is **not** integrated into `gfs_ml2` (and keeps unmodified GFS if the other variable integrates); all outcomes are reported honestly regardless of result. Even if wind passes, station-trained wind remains labeled **"station-like (sheltered) wind, not for storm hazard communication"**.
+
+---
+
+## 10. What Remains Unproven & Next Steps
 
 1. **Daily max/min temperature (`06Z`/`18Z` switched off by design):** Because `GFS-ML` was trained only on `00Z`/`12Z` valid times (`07:00`/`19:00` ICT) and is switched off around `06Z`/`18Z` (`13:00`/`01:00` ICT) by design, diurnal extremes remain uncorrected. Training on 6-hourly cycles/valid times (`00Z/06Z/12Z/18Z`) is the clear next upgrade.
 2. **Vietnam surface wind network (`7` airports only) & storm-hazard boundary:** Vietnam wind verification rests on only `7` ICAO airports (WMO SYNOP wind paused after March 2026), `GFS-ML` increases error on moderate-strong `≥ 5.1 m/s` winds at those 7 airports, and station-like wind is systematically lower than open-exposure wind — so `GFS-ML` wind must **not** be used for storm hazard communication.
