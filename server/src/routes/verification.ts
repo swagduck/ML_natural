@@ -153,7 +153,7 @@ export async function registerVerificationRoutes(
           const m = parseWeatherModelParam(part);
           if (!m) {
             return reply.code(400).send({
-              error: `Invalid "model" parameter "${part.trim()}". Expected one of: gfs, ifs, aifs, gfs_ml.`,
+              error: `Invalid "model" parameter "${part.trim()}". Expected one of: gfs, ifs, aifs, gfs_ml, gfs_ml2.`,
             });
           }
           if (!parsedModels.includes(m)) {
@@ -310,7 +310,7 @@ export async function registerVerificationRoutes(
           const m = parseWeatherModelParam(part);
           if (!m) {
             return reply.code(400).send({
-              error: `Invalid "model" parameter "${part.trim()}". Expected one of: gfs, ifs, aifs, gfs_ml.`,
+              error: `Invalid "model" parameter "${part.trim()}". Expected one of: gfs, ifs, aifs, gfs_ml, gfs_ml2.`,
             });
           }
           if (!parsedModels.includes(m)) {
@@ -482,6 +482,8 @@ export async function registerVerificationRoutes(
   const driftMonitorPath = path.resolve(routeDir, '../../public/weather/drift_monitor.json');
   const stationReportPath = path.resolve(routeDir, '../../public/weather/station_evaluation.json');
   const bundledStationReportPath = path.resolve(routeDir, '../../../ml/models/station_evaluation.json');
+  const stationM7ReportPath = path.resolve(routeDir, '../../public/weather/station_m7_evaluation.json');
+  const bundledStationM7ReportPath = path.resolve(routeDir, '../../../ml/models/station_m7_evaluation.json');
 
   app.get('/api/verification/training-report', async (_request, reply) => {
     for (const candidate of [trainingReportPath, bundledTrainingReportPath]) {
@@ -619,6 +621,60 @@ export async function registerVerificationRoutes(
       return {
         ...parsed,
         variables: nextVars,
+      };
+    },
+  );
+
+  // Serve Milestone 7 station-trained multi-cycle evaluation report (S1/S2 CIs, LST & distance charts, gate outcomes)
+  app.get<{ Querystring: { variable?: unknown } }>(
+    '/api/verification/stations-m7',
+    async (request, reply) => {
+      const rawVarVal = request.query.variable;
+      if (rawVarVal !== undefined && typeof rawVarVal !== 'string') {
+        return reply.code(400).send({
+          error: 'Invalid "variable" parameter. Expected a string value.',
+        });
+      }
+      const rawVar = rawVarVal?.trim().toLowerCase();
+      let filterVar: 't2m' | 'wind' | null = null;
+      if (rawVar && rawVar !== '') {
+        if (rawVar !== 't2m' && rawVar !== 'wind') {
+          return reply.code(400).send({
+            error: 'Invalid "variable" parameter. Expected one of: t2m, wind.',
+          });
+        }
+        filterVar = rawVar;
+      }
+
+      let parsed: Record<string, unknown> | null = null;
+      for (const candidate of [stationM7ReportPath, bundledStationM7ReportPath]) {
+        try {
+          const raw = await fs.readFile(candidate, 'utf-8');
+          parsed = JSON.parse(raw) as Record<string, unknown>;
+          break;
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException)?.code;
+          if (code === 'ENOENT') {
+            continue;
+          }
+          throw err;
+        }
+      }
+
+      if (!parsed) {
+        return reply.code(404).send({
+          error: 'Milestone 7 station-trained verification report not yet generated.',
+        });
+      }
+
+      reply.header('Cache-Control', 'public, max-age=60');
+      if (!filterVar) {
+        return parsed;
+      }
+      const vars = (parsed.variables ?? {}) as Record<string, unknown>;
+      return {
+        ...parsed,
+        variables: vars[filterVar] ? { [filterVar]: vars[filterVar] } : {},
       };
     },
   );

@@ -1,6 +1,7 @@
 import { WEATHER_MODEL_CATALOG, type WeatherVariable } from '@disaster-globe/shared';
 import { escapeHtml } from '../globeConfig';
 import { APP_I18N, type AppLocale } from '../i18n';
+import { M7_I18N } from '../lab/m7StationSection';
 import type { DisplayRange, ScalarContrastVariable } from '../weather/changeAndContrast';
 import { DIFF_MAX_ABS_BY_VAR } from '../weather/weatherOverlayLayer';
 import type { WeatherLayersConfig } from '../weather/weatherPanel';
@@ -220,6 +221,13 @@ export function createLegendStrip(onHeightChange?: () => void): LegendStripContr
           <div class="legend-chip legend-chip-note">
             <span class="legend-chip-label">GFS-ML</span>
             <span class="legend-chip-tick">${escapeHtml(s.gfsMlStripNote)}</span>
+          </div>
+        `);
+      } else if (lastConfig.activeModel === 'gfs_ml2' && chips.length > 0) {
+        chips.push(`
+          <div class="legend-chip legend-chip-note">
+            <span class="legend-chip-label">GFS-ML v2</span>
+            <span class="legend-chip-tick">${escapeHtml(M7_I18N[locale].gfsMl2StripNote)}</span>
           </div>
         `);
       }

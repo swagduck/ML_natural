@@ -1,15 +1,19 @@
 # GFS-ML Southeast Asia Production Model Bundle (`ml/models/`)
 
-This directory contains the compact, self-contained production bias-correction model (`7.03 MB` total) used by the `gfs_ml` weather model in Disaster Globe.
+This directory contains the compact, self-contained production bias-correction bundles (`~10.8 MB` total across `GFS-ML v1` and `GFS-ML v2`) used by the `gfs_ml` and `gfs_ml2` weather models in Disaster Globe.
 
 ## Included Files
 
 | File | Size | Purpose |
 | --- | --- | --- |
-| `cnn_seasia.pt` | `6.76 MB` | 3-level Residual U-Net CNN weights (`1,767,218` parameters) + per-channel normalization mean/std (`ch_mean`, `ch_std`) |
+| `cnn_seasia.pt` | `6.76 MB` | `GFS-ML v1`: 3-level Residual U-Net CNN weights (`1,767,218` parameters, ERA5-trained) + channel mean/std |
+| `lgbm_m7_t2m.txt` | `3.10 MB` | `GFS-ML v2`: Station-trained multi-cycle LightGBM 2 m temperature residual booster (land-only, `300–500 km` support radius; wind did **not** pass the pre-registered gate and is not committed) |
 | `static_fields.npz` | `0.03 MB` | Static 0.5° topography (`elevation_m`) and `land_sea_mask` over `0–30°N, 90–130°E` (`61×81` grid) |
-| `cnn_card.json` | `0.01 MB` | Machine-readable model card (training/validation/test periods, features, hyperparameters, learning curve, storm guard config) |
-| `evaluation_report.json` | `0.23 MB` | Full untouched test-set evaluation metrics, 95% block-bootstrap CIs, storm guard analysis, and ECMWF IFS/AIFS overlap benchmarks |
+| `cnn_card.json` | `0.01 MB` | Machine-readable model card for `GFS-ML v1` |
+| `m7_model_card.json` | `0.05 MB` | Machine-readable model card for `GFS-ML v2` (feature list, `300–500 km` support radius, training station coords, gate decisions) |
+| `evaluation_report.json` | `0.23 MB` | Untouched ERA5 test-set evaluation metrics, 95% block-bootstrap CIs, storm guard, and IFS/AIFS overlap |
+| `station_evaluation.json` | `0.23 MB` | M6 NOAA GHCNh real-station verification report (`00Z`/`12Z` valid times) |
+| `station_m7_evaluation.json` | `0.33 MB` | M7 NOAA GHCNh multi-cycle station-trained evaluation (S1/S2 dual-CI tables, 30d op check, Part C sparse U-Net) |
 
 ## Model Overview
 

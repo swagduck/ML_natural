@@ -9,7 +9,15 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 README_PATH = REPO_ROOT / "README.md"
 STATION_REPORT_PATH = REPO_ROOT / "ml" / "models" / "station_evaluation.json"
+STATION_M7_REPORT_PATH = REPO_ROOT / "ml" / "models" / "station_m7_evaluation.json"
 ERA5_REPORT_PATH = REPO_ROOT / "ml" / "models" / "evaluation_report.json"
+
+M7_MODEL_KEY_BY_ROW_PREFIX: list[tuple[str, str]] = [
+    ("raw gfs", "raw_gfs"),
+    ("gfs-ml v1", "gfs_ml_v1"),
+    ("idw 5-nn", "idw_spatial"),
+    ("gfs-ml v2", "m7_lgbm"),
+]
 
 MODEL_KEY_BY_ROW_PREFIX: list[tuple[str, str]] = [
     ("raw gfs", "raw_gfs"),
@@ -98,6 +106,121 @@ def test_readme_station_results_table_matches_json_reports():
             )
 
     assert seen_models == {k for _, k in MODEL_KEY_BY_ROW_PREFIX}
+
+
+def test_readme_m7_station_results_table_matches_json():
+    """Parses <!-- M7_RESULTS:START -->..<!-- M7_RESULTS:END --> in README.md and verifies against M7 JSON."""
+    readme = README_PATH.read_text(encoding="utf-8")
+    m = re.search(
+        r"<!--\s*M7_RESULTS:START\s*-->(.*?)<!--\s*M7_RESULTS:END\s*-->",
+        readme,
+        flags=re.DOTALL,
+    )
+    assert m is not None, "README.md must contain <!-- M7_RESULTS:START --> and <!-- M7_RESULTS:END --> markers"
+
+    block_lines = [ln.strip() for ln in m.group(1).strip().splitlines() if ln.strip().startswith("|")]
+    assert len(block_lines) >= 6, f"Expected header + separator + 4 M7 model rows, got {len(block_lines)}"
+
+    m7 = json.loads(STATION_M7_REPORT_PATH.read_text(encoding="utf-8"))
+    sc = m7["stationCounts"]
+    header_line = block_lines[0]
+    assert f"({sc['m6EvalT2mBox']} st" in header_line
+    assert f"({sc['m6EvalT2mVietnam']} st" in header_line
+    assert f"({sc['m6EvalWindBox']} st" in header_line
+    assert f"({sc['m6EvalWindVietnam']} airports" in header_line
+
+    seen_models: set[str] = set()
+    for row in block_lines[2:]:
+        cells = [c.strip() for c in row.strip("|").split("|")]
+        assert len(cells) == 6, f"Expected 6 columns in README M7_RESULTS row: {row}"
+        label_clean = _strip_md(cells[0]).lower()
+        model_key = next(
+            (key for prefix, key in M7_MODEL_KEY_BY_ROW_PREFIX if label_clean.startswith(prefix)),
+            None,
+        )
+        assert model_key is not None, f"Unrecognized M7 model row in README: {cells[0]!r}"
+        seen_models.add(model_key)
+
+        expected = (
+            m7["variables"]["t2m"]["s2"]["box"]["models"][model_key]["rmse"],
+            m7["variables"]["t2m"]["s2"]["vietnam"]["models"][model_key]["rmse"],
+            m7["variables"]["wind"]["s2"]["box"]["models"][model_key]["rmse"],
+            m7["variables"]["wind"]["s2"]["vietnam"]["models"][model_key]["rmse"],
+        )
+        actual = tuple(_extract_number(c) for c in cells[1:5])
+        for col_name, exp_v, act_v in zip(
+            ("t2m_s2_box", "t2m_s2_vietnam", "wind_s2_box", "wind_s2_vietnam"), expected, actual
+        ):
+            assert act_v == pytest.approx(exp_v, abs=5.1e-4), (
+                f"README M7_RESULTS drift for {model_key}.{col_name}: README={act_v:.3f}, JSON={exp_v:.4f}"
+            )
+
+    assert seen_models == {k for _, k in M7_MODEL_KEY_BY_ROW_PREFIX}
+    assert m7["gateSummary"]["t2mDecision"] == "INTEGRATE"
+    assert m7["gateSummary"]["windDecision"] == "DO_NOT_INTEGRATE"
+
+
+def test_readme_m7_stratified_table_matches_json():
+    """Parses <!-- M7_STRATIFIED:START -->..<!-- M7_STRATIFIED:END --> and verifies against M7 JSON."""
+    readme = README_PATH.read_text(encoding="utf-8")
+    m = re.search(
+        r"<!--\s*M7_STRATIFIED:START\s*-->(.*?)<!--\s*M7_STRATIFIED:END\s*-->",
+        readme,
+        flags=re.DOTALL,
+    )
+    assert m is not None, "README.md must contain <!-- M7_STRATIFIED:START --> and <!-- M7_STRATIFIED:END --> markers"
+
+    block_lines = [ln.strip() for ln in m.group(1).strip().splitlines() if ln.strip().startswith("|")]
+    assert len(block_lines) >= 4, f"Expected header + separator + 2 stratified rows, got {len(block_lines)}"
+
+    m7 = json.loads(STATION_M7_REPORT_PATH.read_text(encoding="utf-8"))
+    strat = m7["exploratoryStratifiedT2m"]
+    assert strat["exploratory"] is True
+    assert strat["v1DomainVerdict"]["v2BeatsV1InsideV1Domain"] is False
+
+    stratum_by_prefix = [
+        ("(a) v1 fully active", "v1_fully_active"),
+        ("(b) v1 partly or fully off", "v1_partly_or_fully_off"),
+    ]
+    seen: set[str] = set()
+    num_re = re.compile(r"[-+]?\d+\.\d+")
+
+    for row in block_lines[2:]:
+        cells = [c.strip() for c in row.strip("|").split("|")]
+        assert len(cells) == 5, f"Expected 5 columns in README M7_STRATIFIED row: {row}"
+        label_clean = _strip_md(cells[0]).lower()
+        skey = next((k for p, k in stratum_by_prefix if label_clean.startswith(p)), None)
+        assert skey is not None, f"Unrecognized M7_STRATIFIED row: {cells[0]!r}"
+        seen.add(skey)
+
+        entry = strat["byV1Activity"][skey]
+        for dom, rmse_cell, ci_cell in (("box", cells[1], cells[2]), ("vietnam", cells[3], cells[4])):
+            dom_data = entry[dom]
+            rmse_nums = [float(x) for x in num_re.findall(rmse_cell)]
+            assert len(rmse_nums) == 3, f"Expected 3 RMSEs (raw/v1/v2) in {rmse_cell!r}"
+            exp_rmses = (
+                dom_data["models"]["raw_gfs"]["rmse"],
+                dom_data["models"]["gfs_ml_v1"]["rmse"],
+                dom_data["models"]["m7_lgbm"]["rmse"],
+            )
+            for mname, exp_v, act_v in zip(("raw_gfs", "gfs_ml_v1", "m7_lgbm"), exp_rmses, rmse_nums):
+                assert act_v == pytest.approx(exp_v, abs=5.1e-4), (
+                    f"README M7_STRATIFIED RMSE drift for {skey}.{dom}.{mname}: README={act_v:.3f}, JSON={exp_v:.4f}"
+                )
+
+            ci_nums = [float(x) for x in num_re.findall(ci_cell)]
+            assert len(ci_nums) >= 3, f"Expected point + [low, high] CI in {ci_cell!r}"
+            ci_json = dom_data["pairedBootstrapCIs"]["m7_minus_v1"]
+            for cname, exp_v, act_v in zip(
+                ("point", "ci95Low", "ci95High"),
+                (ci_json["point"], ci_json["ci95Low"], ci_json["ci95High"]),
+                ci_nums[:3],
+            ):
+                assert act_v == pytest.approx(exp_v, abs=5.1e-4), (
+                    f"README M7_STRATIFIED CI drift for {skey}.{dom}.{cname}: README={act_v:.3f}, JSON={exp_v:.4f}"
+                )
+
+    assert seen == {"v1_fully_active", "v1_partly_or_fully_off"}
 
 
 def test_readme_era5_table_matches_evaluation_report_json():

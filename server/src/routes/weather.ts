@@ -33,6 +33,15 @@ export function parseWeatherModelParam(raw?: string): WeatherModelId | null {
   if (normalized === 'gfs_ml' || normalized === 'gfs-ml' || normalized === 'gfsml') {
     return 'gfs_ml';
   }
+  if (
+    normalized === 'gfs_ml2' ||
+    normalized === 'gfs-ml2' ||
+    normalized === 'gfsml2' ||
+    normalized === 'gfs_ml_v2' ||
+    normalized === 'gfs-ml-v2'
+  ) {
+    return 'gfs_ml2';
+  }
   return null;
 }
 
@@ -54,6 +63,12 @@ function buildModelFilter(modelId: WeatherModelId): Filter<WeatherRunManifest> {
     return {
       status: 'complete',
       model: { $in: ['gfs_ml', 'GFS_ML', 'gfs-ml'] },
+    };
+  }
+  if (modelId === 'gfs_ml2') {
+    return {
+      status: 'complete',
+      model: { $in: ['gfs_ml2', 'GFS_ML2', 'gfs-ml2'] },
     };
   }
   return {

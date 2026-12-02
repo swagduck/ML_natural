@@ -23,7 +23,7 @@ DEFAULT_IBTRACS_RECENT_URL = (
     "v04r01/access/csv/ibtracs.last3years.list.v04r01.csv"
 )
 
-ALL_MODEL_IDS = ("gfs", "ifs", "aifs", "gfs_ml")
+ALL_MODEL_IDS = ("gfs", "ifs", "aifs", "gfs_ml", "gfs_ml2")
 
 _PASSWORD_PLACEHOLDER_RE = re.compile(
     r"<db_password>|%3cdb_password%3e|<user>|%3cuser%3e|<cluster>|%3ccluster%3e",
@@ -54,7 +54,9 @@ def normalize_model_id(raw: str) -> str:
         return "aifs"
     if val in ("gfs_ml", "gfs-ml", "gfsml"):
         return "gfs_ml"
-    raise ValueError(f"Unsupported weather model: {raw!r}. Expected one of: gfs, ifs, aifs, gfs_ml")
+    if val in ("gfs_ml2", "gfs-ml2", "gfsml2", "gfs_ml_v2", "gfs-ml-v2"):
+        return "gfs_ml2"
+    raise ValueError(f"Unsupported weather model: {raw!r}. Expected one of: gfs, ifs, aifs, gfs_ml, gfs_ml2")
 
 
 @dataclass(frozen=True)

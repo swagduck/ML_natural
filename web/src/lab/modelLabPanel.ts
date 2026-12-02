@@ -7,6 +7,7 @@ import {
   type StationEvalDomain,
   type StationEvalVariable,
   type StationEvaluationResponse,
+  type StationM7EvaluationResponse,
   type TrainingEvalRegion,
   type TrainingReportResponse,
   type TrainingTargetVariable,
@@ -18,12 +19,14 @@ import {
   fetchCycloneVerification,
   fetchDriftMonitor,
   fetchStationEvaluation,
+  fetchStationM7Evaluation,
   fetchTrainingReport,
   fetchVerificationSummary,
 } from '../api';
 import { escapeHtml } from '../globeConfig';
 import { APP_I18N, localizeServerTruthLabel } from '../i18n';
 import { TRAINING_I18N, type NearLocale } from '../near/i18n';
+import { renderM7StationCheckSection, type M7StationViewState } from './m7StationSection';
 import {
   renderStationCheckSection,
   type StationCheckViewState,
@@ -987,6 +990,10 @@ export function createModelLabPanel(): ModelLabController {
     selectedStationId: null,
     scatterModel: 'gfs_ml',
   };
+  let m7State: M7StationViewState = {
+    variable: 't2m',
+    domain: 'box',
+  };
   let locale: NearLocale = 'en';
   let activeController: AbortController | null = null;
 
@@ -995,6 +1002,7 @@ export function createModelLabPanel(): ModelLabController {
   let trainingReport: TrainingReportResponse | null = null;
   let driftMonitor: DriftMonitorResponse | null = null;
   let stationReport: StationEvaluationResponse | null = null;
+  let stationM7Report: StationM7EvaluationResponse | null = null;
   let isLoading = false;
   let loadError: string | null = null;
 
@@ -1210,6 +1218,7 @@ export function createModelLabPanel(): ModelLabController {
 
     const cycloneChart = renderCycloneBarChart(cycloneData, locale);
     const stationSection = renderStationCheckSection(stationReport, locale, stationState);
+    const m7StationSection = renderM7StationCheckSection(stationM7Report, locale, m7State);
     const driftSection = renderDriftMonitorSection(driftMonitor, locale);
     const trainingSection = renderTrainingReportSection(
       trainingReport,
@@ -1227,6 +1236,7 @@ export function createModelLabPanel(): ModelLabController {
         ${cycloneChart}
       </div>
       ${stationSection}
+      ${m7StationSection}
       ${driftSection}
       ${trainingSection}
     `;
@@ -1243,7 +1253,7 @@ export function createModelLabPanel(): ModelLabController {
     render();
 
     try {
-      const [summary, cyclones, training, drift, stations] = await Promise.all([
+      const [summary, cyclones, training, drift, stations, stationsM7] = await Promise.all([
         fetchVerificationSummary(
           {
             region: selectedRegion,
@@ -1256,6 +1266,7 @@ export function createModelLabPanel(): ModelLabController {
         fetchTrainingReport(signal).catch(() => null),
         fetchDriftMonitor(signal).catch(() => null),
         fetchStationEvaluation(undefined, signal).catch(() => null),
+        fetchStationM7Evaluation(signal).catch(() => null),
       ]);
       if (signal.aborted) return;
       summaryData = summary;
@@ -1263,6 +1274,7 @@ export function createModelLabPanel(): ModelLabController {
       trainingReport = training;
       driftMonitor = drift;
       stationReport = stations;
+      stationM7Report = stationsM7;
       isLoading = false;
       render();
     } catch (err) {
@@ -1307,6 +1319,18 @@ export function createModelLabPanel(): ModelLabController {
       stationState = {
         ...stationState,
         scatterModel: target.value as StationScatterModelKey,
+      };
+      render();
+    } else if (target.id === 'm7-var-select') {
+      m7State = {
+        ...m7State,
+        variable: target.value === 'wind' ? 'wind' : 't2m',
+      };
+      render();
+    } else if (target.id === 'm7-dom-select') {
+      m7State = {
+        ...m7State,
+        domain: target.value === 'vietnam' ? 'vietnam' : 'box',
       };
       render();
     }

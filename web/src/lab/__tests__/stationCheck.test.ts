@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { StationEvaluationResponse } from '@disaster-globe/shared';
+import type {
+  StationEvaluationResponse,
+  StationM7EvaluationResponse,
+} from '@disaster-globe/shared';
 import { STATION_I18N } from '../../near/i18n';
+import { M7_I18N, renderM7StationCheckSection } from '../m7StationSection';
 import {
   computeScatterBounds,
   projectStationLonLat,
@@ -441,6 +445,220 @@ describe('Station Check View (Milestone 6)', () => {
         locale === 'en' ? 'switched off by design' : 'cố ý tắt theo thiết kế',
       );
       expect(html).toContain(STATION_I18N[locale].validatedOnlyBadge);
+      expect(html.toLowerCase()).not.toContain('<a ');
+      expect(html.toLowerCase()).not.toContain('target="_blank"');
+      expect(html.toLowerCase()).not.toContain('window.open');
+      expect(html.toLowerCase()).not.toContain('more accurate');
+      expect(html.toLowerCase()).not.toContain('chính xác hơn');
+    }
+  });
+
+  it('renders Milestone 7 station-trained S1/S2 section, charts, gate badges, and caveats in EN and VI with zero external links', () => {
+    expect(Object.keys(M7_I18N.vi).sort()).toEqual(Object.keys(M7_I18N.en).sort());
+    const ci = {
+      point: -0.35,
+      ci95Low: -0.39,
+      ci95High: -0.28,
+      nDays: 125,
+      nSpatialBlocks: 5,
+      nPairs: 1400000,
+      excludesZeroBelow: true,
+      excludesZeroAbove: false,
+      widerSource: 'spatial_blocks',
+    };
+    const metric = { rmse: 1.82, mae: 1.36, bias: -0.1, n: 1000 };
+    const domEval = {
+      scenario: 'S2' as const,
+      nStations: 406,
+      nDays: 125,
+      nPairs: 1400060,
+      models: {
+        raw_gfs: { rmse: 2.17, mae: 1.67, bias: -0.66, n: 1400060 },
+        gfs_ml_v1: { rmse: 2.01, mae: 1.52, bias: -0.28, n: 1400060 },
+        station_cal_gfs: { rmse: 1.66, mae: 1.21, bias: -0.01, n: 1400060 },
+        idw_spatial: { rmse: 2.01, mae: 1.52, bias: -0.06, n: 1400060 },
+        m7_lgbm: metric,
+      },
+      pairedBootstrapCIs: {
+        m7_minus_raw_gfs: ci,
+        m7_minus_gfs_ml_v1: ci,
+        m7_minus_idw_spatial: ci,
+        m7_minus_station_cal_gfs: ci,
+      },
+      commonSample00Z: {
+        ifs: {
+          refMetrics: { rmse: 1.61, mae: 1.2, bias: 0.0, n: 227590 },
+          rawGfsOnCommon: { rmse: 1.88, mae: 1.4, bias: -0.4, n: 227590 },
+          gfsMlV1OnCommon: { rmse: 1.63, mae: 1.22, bias: -0.1, n: 227590 },
+          m7OnCommon: { rmse: 1.67, mae: 1.25, bias: -0.1, n: 227590 },
+          m7MinusRefCi: { ...ci, point: 0.06, ci95Low: 0.03, ci95High: 0.09, excludesZeroBelow: false, excludesZeroAbove: true },
+        },
+      },
+    };
+    const mockM7: StationM7EvaluationResponse = {
+      generatedAt: '2026-12-02T09:56:00Z',
+      milestone: 'M7',
+      modelId: 'gfs_ml2',
+      modelLabel: 'GFS-ML v2 (Station-Trained)',
+      source: 'NOAA NCEI GHCNh v1.1',
+      attribution: 'NOAA NCEI GHCNh',
+      splits: {
+        train: '2022-01-01..2024-12-24',
+        val: '2025-01-01..2025-06-22',
+        test: '2025-07-01..2026-11-09',
+        leakageGapDays: 5,
+        spatialBlocks: 5,
+        spatialBufferKm: 100,
+        bootstrapReplicates: 2000,
+      },
+      stationCounts: {},
+      gateSummary: {
+        passedVariables: ['t2m'],
+        integrateGfsMl2: true,
+        t2mDecision: 'INTEGRATE',
+        windDecision: 'DO_NOT_INTEGRATE',
+      },
+      supportRadiusByVariable: { t2m: { innerKm: 300, outerKm: 500 } },
+      variables: {
+        t2m: {
+          featureNames: ['gfs_t2m_c', 'gfs_rh2m_pct'],
+          useCycleFeature: false,
+          s1: { box: { ...domEval, scenario: 'S1' }, vietnam: { ...domEval, scenario: 'S1', nStations: 32 } },
+          s2: { box: domEval, vietnam: { ...domEval, nStations: 32 } },
+          gate: { passed: true, decision: 'INTEGRATE', checks: { noVetoTriggered: true }, vetoFailures: [] },
+          supportRadiusKm: { innerKm: 300, outerKm: 500 },
+          diagnostics: {
+            byLocalSolarHour3h: [
+              {
+                label: '12-15',
+                hourMid: 13.5,
+                box: { raw_gfs: metric, gfs_ml_v1: metric, idw_spatial: metric, m7_lgbm: metric },
+                vietnam: { raw_gfs: metric, gfs_ml_v1: metric, idw_spatial: metric, m7_lgbm: metric },
+              },
+            ],
+            byDistanceToNearestTrainKm: [
+              {
+                label: '100-150 km',
+                minKm: 100,
+                maxKm: 150,
+                nStations: 9,
+                nPairs: 10000,
+                raw_gfs: metric,
+                gfs_ml_v1: metric,
+                idw_spatial: metric,
+                m7_lgbm: metric,
+                m7MinusRawRmse: -0.42,
+              },
+            ],
+            featureImportance: [{ feature: 'gfs_rh2m_pct', gainPct: 14.4 }],
+            perStationS2: [
+              {
+                id: 'VMM00048820',
+                name: 'NOIBAI INTL',
+                country: 'Vietnam',
+                isVietnam: true,
+                region: 'vietnam_north',
+                lat: 21.22,
+                lon: 105.8,
+                blockId: 2,
+                distNearestTrainKm: 185,
+                nPairs: 3200,
+                rawRmse: 1.95,
+                v1Rmse: 1.8,
+                idwRmse: 1.88,
+                m7Rmse: 1.69,
+                deltaVsRaw: -0.26,
+                deltaVsV1: -0.11,
+              },
+            ],
+          },
+          operational30dCheck: { available: false },
+        },
+      },
+      exploratoryStratifiedT2m: {
+        exploratory: true,
+        statusNote: 'Exploratory post-hoc check.',
+        generatedAt: '2026-12-02T12:15:00Z',
+        variable: 't2m',
+        scenario: 'S2',
+        bootstrapMethod: 'dual',
+        v1DomainVerdict: {
+          boxInsideV1Domain: 'indistinguishable_ci_includes_zero',
+          vietnamInsideV1Domain: 'indistinguishable_ci_includes_zero',
+          v2BeatsV1InsideV1Domain: false,
+          boxDeltaM7MinusV1: {
+            point: 0.088,
+            ci95Low: -0.004,
+            ci95High: 0.157,
+            dayCi95Low: 0.072,
+            dayCi95High: 0.104,
+            spatialCi95Low: -0.004,
+            spatialCi95High: 0.157,
+            widerSource: 'spatial_blocks',
+          },
+          vietnamDeltaM7MinusV1: {
+            point: 0.191,
+            ci95Low: -0.032,
+            ci95High: 0.221,
+            dayCi95Low: 0.162,
+            dayCi95High: 0.221,
+            spatialCi95Low: -0.032,
+            spatialCi95High: 0.208,
+            widerSource: 'spatial_blocks',
+          },
+          v1CloserWithWiderCiExcludingZeroSlices: [],
+          plainSummary: 'Exploratory summary',
+          futureOptionsIfV1StrongerInDomain: ['Valid-hour routing'],
+        },
+        byV1Activity: {
+          v1_fully_active: {
+            box: {
+              nPairs: 455109,
+              nStations: 406,
+              nDays: 125,
+              models: { raw_gfs: metric, gfs_ml_v1: metric, m7_lgbm: metric },
+              pairedBootstrapCIs: { m7_minus_v1: { ...ci, point: 0.088, ci95Low: -0.004, ci95High: 0.157, excludesZeroBelow: false } },
+            },
+            vietnam: {
+              nPairs: 33082,
+              nStations: 32,
+              nDays: 125,
+              models: { raw_gfs: metric, gfs_ml_v1: metric, m7_lgbm: metric },
+              pairedBootstrapCIs: { m7_minus_v1: { ...ci, point: 0.191, ci95Low: -0.032, ci95High: 0.221, excludesZeroBelow: false } },
+            },
+          },
+          v1_partly_or_fully_off: {
+            box: {
+              nPairs: 944951,
+              nStations: 406,
+              nDays: 125,
+              models: { raw_gfs: metric, gfs_ml_v1: metric, m7_lgbm: metric },
+              pairedBootstrapCIs: { m7_minus_v1: ci },
+            },
+            vietnam: {
+              nPairs: 71099,
+              nStations: 32,
+              nDays: 125,
+              models: { raw_gfs: metric, gfs_ml_v1: metric, m7_lgbm: metric },
+              pairedBootstrapCIs: { m7_minus_v1: ci },
+            },
+          },
+        },
+        byV1Substratum: {},
+        byCycleUtc: {},
+        byValidHourUtc: {},
+      },
+      caveats: {},
+    };
+
+    for (const locale of ['en', 'vi'] as const) {
+      const html = renderM7StationCheckSection(mockM7, locale, { variable: 't2m', domain: 'box' });
+      expect(html).toContain('m7-station-section');
+      expect(html).toContain('m7-stratified-box');
+      expect(html).toContain(M7_I18N[locale].stratBadge);
+      expect(html).toContain(M7_I18N[locale].gateT2mPass);
+      expect(html).toContain(M7_I18N[locale].gateWindFail.replace(/&/g, '&amp;'));
+      expect(html).toContain('300–500 km');
       expect(html.toLowerCase()).not.toContain('<a ');
       expect(html.toLowerCase()).not.toContain('target="_blank"');
       expect(html.toLowerCase()).not.toContain('window.open');
