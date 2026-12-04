@@ -24,4 +24,4 @@ numcodecs==0.16.6
 fsspec==2026.9.0
 gcsfs==2026.10.1
 icechunk==1.1.21
-pytest==9.1.1
+pytest==9.2.0
