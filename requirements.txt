@@ -16,7 +16,7 @@ scipy==1.17.1
 pillow==13.0.0
 requests==2.34.2
 gribberish==0.30.3
-pymongo==4.20.2
+pymongo==4.20.3
 python-dotenv==1.2.4
 xarray==2026.9.0
 zarr==3.1.6
